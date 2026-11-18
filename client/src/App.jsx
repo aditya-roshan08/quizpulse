@@ -5,6 +5,7 @@ import Login from './pages/Login';
 import Register from './pages/Register';
 import Dashboard from './pages/Dashboard';
 import AdminDashboard from './pages/AdminDashboard';
+import ManageQuestions from './pages/ManageQuestions';
 import './App.css';
 
 function App() {
@@ -25,12 +26,20 @@ function App() {
                     }
                 />
 
-                {/* Protected admin route (requireAdmin=true) */}
+                {/* Protected admin routes (requireAdmin=true) */}
                 <Route
                     path="/admin"
                     element={
                         <ProtectedRoute requireAdmin>
                             <AdminDashboard />
+                        </ProtectedRoute>
+                    }
+                />
+                <Route
+                    path="/admin/tests/:id"
+                    element={
+                        <ProtectedRoute requireAdmin>
+                            <ManageQuestions />
                         </ProtectedRoute>
                     }
                 />
