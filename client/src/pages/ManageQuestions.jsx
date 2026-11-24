@@ -286,10 +286,10 @@ export default function ManageQuestions() {
                         <p className="empty-state">No questions yet. Add your first question above.</p>
                     ) : (
                         <div className="questions-list">
-                            {questions.map((q) => (
+                            {questions.map((q, index) => (
                                 <div key={q.q_id} className="question-card">
                                     <div className="question-header">
-                                        <span className="question-number">Q{q.q_id}</span>
+                                        <span className="question-number">Q{index + 1}</span>
                                         <span className="question-marks">{q.marks} mark{q.marks > 1 ? 's' : ''}</span>
                                     </div>
                                     <p className="question-text">{q.question_text}</p>
