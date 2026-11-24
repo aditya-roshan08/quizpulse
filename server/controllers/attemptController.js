@@ -101,3 +101,81 @@ exports.startAttempt = async (req, res) => {
         res.status(500).json({ message: 'Server error' });
     }
 };
+
+// GET /api/attempts/:attemptId (logged-in user)
+// Returns attempt details with questions (no correct_option) and server-calculated seconds_remaining
+// Checks attempt belongs to logged-in user (403 if not)
+// Returns 404 if attempt doesn't exist
+// Returns clear status if attempt is finished or time expired
+exports.getAttempt = async (req, res) => {
+    try {
+        const { attemptId } = req.params;
+        const user_id = req.user.user_id; // from verifyToken
+
+        // Get attempt with test info
+        const [attempts] = await pool.query(
+            `SELECT a.attempt_id, a.user_id, a.test_id, a.start_time, a.end_time,
+                    t.title, t.duration_min
+             FROM attempts a
+             JOIN tests t ON t.test_id = a.test_id
+             WHERE a.attempt_id = ?`,
+            [attemptId]
+        );
+
+        if (attempts.length === 0) {
+            return res.status(404).json({ message: 'Attempt not found' });
+        }
+
+        const attempt = attempts[0];
+
+        // Check ownership
+        if (attempt.user_id !== user_id) {
+            return res.status(403).json({ message: 'Not authorized to view this attempt' });
+        }
+
+        // Check if attempt is already finished
+        if (attempt.end_time) {
+            return res.status(400).json({
+                message: 'This attempt has already been submitted',
+                finished: true,
+                attempt_id: attempt.attempt_id
+            });
+        }
+
+        // Calculate seconds_remaining from server time
+        const [timeRemaining] = await pool.query(
+            `SELECT GREATEST(0, ? * 60 - TIMESTAMPDIFF(SECOND, ?, NOW())) as seconds_remaining,
+                    CASE WHEN ? * 60 - TIMESTAMPDIFF(SECOND, ?, NOW()) <= 0 THEN 1 ELSE 0 END as time_expired`,
+            [attempt.duration_min, attempt.start_time, attempt.duration_min, attempt.start_time]
+        );
+
+        const secondsRemaining = timeRemaining[0].seconds_remaining;
+        const timeExpired = timeRemaining[0].time_expired === 1;
+
+        if (timeExpired) {
+            return res.status(400).json({
+                message: 'Time has expired for this attempt',
+                time_expired: true,
+                attempt_id: attempt.attempt_id
+            });
+        }
+
+        // Fetch questions for this test (WITHOUT correct_option)
+        const [questions] = await pool.query(
+            'SELECT q_id, question_text, opt_a, opt_b, opt_c, opt_d, marks FROM questions WHERE test_id = ? ORDER BY q_id',
+            [attempt.test_id]
+        );
+
+        res.json({
+            attempt_id: attempt.attempt_id,
+            test_title: attempt.title,
+            duration_min: attempt.duration_min,
+            seconds_remaining: secondsRemaining,
+            questions,
+            is_resume: true // always true for GET since attempt exists
+        });
+    } catch (err) {
+        console.error('Get attempt error:', err);
+        res.status(500).json({ message: 'Server error' });
+    }
+};

@@ -1,4 +1,4 @@
-// Test Page: placeholder showing test info from start attempt response
+// Test Page: fetches attempt details from API
 import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import api from '../api';
@@ -10,22 +10,32 @@ export default function TestPage() {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
 
-    // Fetch attempt details on mount
+    // Fetch attempt details from API on mount
     useEffect(() => {
         const fetchAttempt = async () => {
             try {
-                // We'll use the start API response data passed via navigation state
-                // For now, try to get from sessionStorage (set by Dashboard)
-                const stored = sessionStorage.getItem(`attempt_${attemptId}`);
-                if (stored) {
-                    setData(JSON.parse(stored));
-                    sessionStorage.removeItem(`attempt_${attemptId}`);
-                } else {
-                    // Fallback: we could fetch from a GET /attempts/:id endpoint later
-                    setError('No attempt data found. Please start the test from the dashboard.');
-                }
+                const res = await api.get(`/attempts/${attemptId}`);
+                setData(res.data);
             } catch (err) {
-                setError('Failed to load test');
+                // Handle specific error cases from backend
+                if (err.response?.status === 404) {
+                    setError('Attempt not found');
+                } else if (err.response?.status === 403) {
+                    setError('Not authorized to view this attempt');
+                } else if (err.response?.status === 400) {
+                    const msg = err.response?.data?.message || 'Cannot access this attempt';
+                    const finished = err.response?.data?.finished;
+                    const timeExpired = err.response?.data?.time_expired;
+                    if (finished) {
+                        setError(`${msg}. This attempt has already been submitted.`);
+                    } else if (timeExpired) {
+                        setError(`${msg}. Time has expired.`);
+                    } else {
+                        setError(msg);
+                    }
+                } else {
+                    setError('Failed to load test');
+                }
             } finally {
                 setLoading(false);
             }
@@ -67,7 +77,6 @@ export default function TestPage() {
                     <p><strong>Time remaining:</strong> {data.seconds_remaining} seconds</p>
                     <p><strong>Duration:</strong> {data.duration_min} minutes</p>
                     <p><strong>Attempt ID:</strong> {data.attempt_id}</p>
-                    {data.is_resume && <p className="resume-badge">Resuming previous attempt</p>}
                 </div>
 
                 <hr style={{ margin: '20px 0' }} />
