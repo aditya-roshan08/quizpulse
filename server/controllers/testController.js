@@ -34,11 +34,16 @@ exports.createTest = async (req, res) => {
 };
 
 // GET /api/tests (any logged-in user)
-// Returns list of tests (no questions, no correct_option)
+// Returns list of tests with question count (no questions, no correct_option)
 exports.listTests = async (req, res) => {
     try {
         const [tests] = await pool.query(
-            'SELECT test_id, title, subject, duration_min, created_at FROM tests ORDER BY created_at DESC'
+            `SELECT t.test_id, t.title, t.subject, t.duration_min, t.created_at,
+                    COUNT(q.q_id) as question_count
+             FROM tests t
+             LEFT JOIN questions q ON q.test_id = t.test_id
+             GROUP BY t.test_id
+             ORDER BY t.created_at DESC`
         );
         res.json({ tests });
     } catch (err) {
