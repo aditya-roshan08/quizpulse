@@ -495,11 +495,13 @@ exports.submitAttempt = async (req, res) => {
         });
 
         // Save score and end_time = LEAST(NOW(), deadline) so late submit records deadline
+        // Join tests table to access duration_min (not a column of attempts)
         await pool.query(
-            `UPDATE attempts
-             SET score = ?,
-                 end_time = LEAST(NOW(), DATE_ADD(start_time, INTERVAL duration_min MINUTE))
-             WHERE attempt_id = ?`,
+            `UPDATE attempts a
+             JOIN tests t ON t.test_id = a.test_id
+             SET a.score = ?,
+                 a.end_time = LEAST(NOW(), DATE_ADD(a.start_time, INTERVAL t.duration_min MINUTE))
+             WHERE a.attempt_id = ? AND a.end_time IS NULL`,
             [score, attemptId]
         );
 
