@@ -1,21 +1,34 @@
-// Test Page: fetches attempt details from API
-import { useEffect, useState } from 'react';
+// Test Page: Real test-taking UI with question palette, navigation, and auto-save
+import { useEffect, useState, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import api from '../api';
 
 export default function TestPage() {
     const { attemptId } = useParams();
     const navigate = useNavigate();
-    const [data, setData] = useState(null);
+
+    // Main data states
+    const [data, setData] = useState(null);         // Full response from GET /attempts/:id
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
 
-    // Fetch attempt details from API on mount
+    // UI states
+    const [currentIndex, setCurrentIndex] = useState(0);   // Index in questions array (0-based)
+    const [saving, setSaving] = useState(false);
+    const [saveStatus, setSaveStatus] = useState('');      // 'saving' | 'saved' | 'error'
+    const [saveError, setSaveError] = useState('');
+
+    // Fetch attempt details (includes questions + saved answers) on mount
     useEffect(() => {
         const fetchAttempt = async () => {
             try {
                 const res = await api.get(`/attempts/${attemptId}`);
                 setData(res.data);
+                // Restore current question index from sessionStorage if available
+                const savedIndex = sessionStorage.getItem(`attempt_${attemptId}_index`);
+                if (savedIndex !== null) {
+                    setCurrentIndex(parseInt(savedIndex, 10));
+                }
             } catch (err) {
                 // Handle specific error cases from backend
                 if (err.response?.status === 404) {
@@ -43,11 +56,99 @@ export default function TestPage() {
         fetchAttempt();
     }, [attemptId]);
 
+    // Save current index to sessionStorage whenever it changes
+    useEffect(() => {
+        if (data) {
+            sessionStorage.setItem(`attempt_${attemptId}_index`, currentIndex.toString());
+        }
+    }, [currentIndex, attemptId, data]);
+
+    // Auto-save function: calls PUT /attempts/:id/answer
+    const saveAnswer = useCallback(async (q_id, selected_option, is_marked) => {
+        if (!data) return; // Not loaded yet
+
+        setSaving(true);
+        setSaveStatus('saving');
+        setSaveError('');
+
+        try {
+            await api.put(`/attempts/${attemptId}/answer`, {
+                q_id,
+                selected_option,
+                is_marked
+            });
+            setSaveStatus('saved');
+            // Clear saved status after 2 seconds
+            setTimeout(() => setSaveStatus(''), 2000);
+        } catch (err) {
+            setSaveStatus('error');
+            const msg = err.response?.data?.message || 'Failed to save answer';
+            setSaveError(msg);
+            setTimeout(() => { setSaveStatus(''); setSaveError(''); }, 3000);
+        } finally {
+            setSaving(false);
+        }
+    }, [attemptId, data]);
+
+    // Handlers for student actions on a question
+    const handleOptionSelect = (q_id, option) => {
+        // Find current saved answer to preserve is_marked
+        const saved = data?.answers?.[q_id] || {};
+        saveAnswer(q_id, option, saved.is_marked || false);
+    };
+
+    const handleMarkToggle = (q_id) => {
+        const saved = data?.answers?.[q_id] || {};
+        const newMarked = !saved.is_marked;
+        saveAnswer(q_id, saved.selected_option || null, newMarked);
+    };
+
+    const handleClear = (q_id) => {
+        const saved = data?.answers?.[q_id] || {};
+        saveAnswer(q_id, null, saved.is_marked || false);
+    };
+
+    // Navigation handlers
+    const goPrev = () => {
+        if (currentIndex > 0) setCurrentIndex(i => i - 1);
+    };
+
+    const goNext = () => {
+        if (data && currentIndex < data.questions.length - 1) setCurrentIndex(i => i + 1);
+    };
+
+    const goToQuestion = (index) => {
+        if (index >= 0 && data && index < data.questions.length) {
+            setCurrentIndex(index);
+        }
+    };
+
+    // Calculate summary counts
+    const getSummary = () => {
+        if (!data?.questions || !data?.answers) return { answered: 0, marked: 0, notAnswered: 0 };
+        let answered = 0, marked = 0, notAnswered = 0;
+        data.questions.forEach(q => {
+            const ans = data.answers[q.q_id];
+            if (ans?.selected_option) {
+                answered++;
+                if (ans.is_marked) marked++;
+            } else {
+                notAnswered++;
+                if (ans?.is_marked) marked++; // marked but not answered
+            }
+        });
+        return { answered, marked, notAnswered };
+    };
+
     const handleLogout = () => {
         localStorage.removeItem('token');
         localStorage.removeItem('user');
         navigate('/login');
     };
+
+    // Render helpers
+    const currentQuestion = data?.questions?.[currentIndex];
+    const summary = getSummary();
 
     if (loading) return <div className="loading">Loading test...</div>;
     if (error) return (
@@ -58,32 +159,147 @@ export default function TestPage() {
             </div>
         </div>
     );
-    if (!data) return <div className="loading">Loading...</div>;
+    if (!data || !data.questions?.length) return <div className="loading">No questions found</div>;
 
     return (
-        <div className="dashboard-container">
-            <div className="dashboard-card">
-                {/* Header */}
-                <div className="dashboard-header">
-                    <div>
-                        <h2>{data.test_title}</h2>
+        <div className="test-page">
+            {/* Header */}
+            <header className="test-header">
+                <div className="test-title-area">
+                    <h2>{data.test_title}</h2>
+                    <span className="timer-placeholder">Timer: coming next</span>
+                </div>
+                <div className="test-meta">
+                    <span>Q{currentIndex + 1} of {data.questions.length}</span>
+                    <button onClick={handleLogout} className="btn-secondary btn-sm">Logout</button>
+                </div>
+            </header>
+
+            {/* Main content: Question area + Palette sidebar */}
+            <main className="test-main">
+                {/* Question Panel */}
+                <section className="question-panel" role="main" aria-label="Question">
+                    {currentQuestion && (
+                        <article className="question-card">
+                            {/* Question number badge */}
+                            <div className="question-header">
+                                <span className="question-number">Question {currentIndex + 1}</span>
+                                <span className="question-marks">{currentQuestion.marks} mark{currentQuestion.marks > 1 ? 's' : ''}</span>
+                            </div>
+
+                            {/* Question text */}
+                            <p className="question-text">{currentQuestion.question_text}</p>
+
+                            {/* Options as radio buttons */}
+                            <fieldset className="options-fieldset">
+                                <legend className="sr-only">Select an option</legend>
+                                <div className="options-grid-radio">
+                                    {['A', 'B', 'C', 'D'].map((opt) => {
+                                        const saved = data.answers?.[currentQuestion.q_id];
+                                        const isSelected = saved?.selected_option === opt;
+                                        return (
+                                            <label key={opt} className={`option-radio ${saved?.is_marked ? 'marked' : ''}`}>
+                                                <input
+                                                    type="radio"
+                                                    name={`q_${currentQuestion.q_id}`}
+                                                    value={opt}
+                                                    checked={isSelected}
+                                                    onChange={() => handleOptionSelect(currentQuestion.q_id, opt)}
+                                                    disabled={saving}
+                                                />
+                                                <span className="option-letter">{opt}.</span>
+                                                <span className="option-text">{currentQuestion[`opt_${opt.toLowerCase()}`]}</span>
+                                            </label>
+                                        );
+                                    })}
+                                </div>
+                            </fieldset>
+
+                            {/* Question actions */}
+                            <div className="question-actions">
+                                <button onClick={goPrev} disabled={currentIndex === 0} className="btn-secondary btn-sm">
+                                    ← Previous
+                                </button>
+                                <button
+                                    onClick={() => handleMarkToggle(currentQuestion.q_id)}
+                                    className={`btn-secondary btn-sm ${data.answers?.[currentQuestion.q_id]?.is_marked ? 'active' : ''}`}
+                                    aria-pressed={data.answers?.[currentQuestion.q_id]?.is_marked}
+                                >
+                                    {data.answers?.[currentQuestion.q_id]?.is_marked ? '✓ Marked for Review' : 'Mark for Review'}
+                                </button>
+                                <button
+                                    onClick={() => handleClear(currentQuestion.q_id)}
+                                    disabled={!data.answers?.[currentQuestion.q_id]?.selected_option}
+                                    className="btn-secondary btn-sm"
+                                >
+                                    Clear Answer
+                                </button>
+                                <button onClick={goNext} disabled={currentIndex === data.questions.length - 1} className="btn-primary btn-sm">
+                                    Next →
+                                </button>
+                            </div>
+                        </article>
+                    )}
+
+                    {/* Summary line */}
+                    <div className="test-summary">
+                        <span>Answered: <strong>{summary.answered}</strong></span>
+                        <span>Marked: <strong>{summary.marked}</strong></span>
+                        <span>Not Answered: <strong>{summary.notAnswered}</strong></span>
                     </div>
-                    <button onClick={handleLogout} className="btn-secondary">Logout</button>
+                </section>
+
+                {/* Question Palette Sidebar */}
+                <aside className="palette-sidebar" aria-label="Question palette">
+                    <h3>Question Palette</h3>
+
+                    {/* Legend */}
+                    <div className="palette-legend" role="img" aria-label="Palette color legend">
+                        <span className="legend-item"><span className="legend-color not-answered"></span> Not Answered</span>
+                        <span className="legend-item"><span className="legend-color answered"></span> Answered</span>
+                        <span className="legend-item"><span className="legend-color marked"></span> Marked for Review</span>
+                        <span className="legend-item"><span className="legend-color current"></span> Current</span>
+                    </div>
+
+                    {/* Grid of question buttons */}
+                    <div className="palette-grid" role="list" aria-label="Questions">
+                        {data.questions.map((q, index) => {
+                            const ans = data.answers?.[q.q_id];
+                            const isAnswered = !!ans?.selected_option;
+                            const isMarked = !!ans?.is_marked;
+                            const isCurrent = index === currentIndex;
+
+                            // Determine color class
+                            let statusClass = 'not-answered';
+                            if (isCurrent) statusClass = 'current';
+                            else if (isMarked) statusClass = 'marked';
+                            else if (isAnswered) statusClass = 'answered';
+
+                            return (
+                                <button
+                                    key={q.q_id}
+                                    onClick={() => goToQuestion(index)}
+                                    className={`palette-btn ${statusClass}`}
+                                    aria-current={isCurrent ? 'true' : 'false'}
+                                    aria-label={`Question ${index + 1}${isAnswered ? ', answered' : ''}${isMarked ? ', marked for review' : ''}${isCurrent ? ', current' : ''}`}
+                                    role="listitem"
+                                >
+                                    {index + 1}
+                                </button>
+                            );
+                        })}
+                    </div>
+                </aside>
+            </main>
+
+            {/* Save status indicator */}
+            {saveStatus && (
+                <div className={`save-indicator ${saveStatus}`} role="status" aria-live="polite">
+                    {saveStatus === 'saving' && 'Saving...'}
+                    {saveStatus === 'saved' && 'Saved'}
+                    {saveStatus === 'error' && `Error: ${saveError}`}
                 </div>
-
-                {/* Test Info */}
-                <div className="test-info">
-                    <p><strong>Questions:</strong> {data.questions?.length || 0}</p>
-                    <p><strong>Time remaining:</strong> {data.seconds_remaining} seconds</p>
-                    <p><strong>Duration:</strong> {data.duration_min} minutes</p>
-                    <p><strong>Attempt ID:</strong> {data.attempt_id}</p>
-                </div>
-
-                <hr style={{ margin: '20px 0' }} />
-
-                <p><em>Test page placeholder. Real test UI (question palette, timer, navigation) comes next.</em></p>
-                <button onClick={() => navigate('/dashboard')} className="btn-secondary">Back to Dashboard</button>
-            </div>
+            )}
         </div>
     );
 }

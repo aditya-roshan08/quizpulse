@@ -1,4 +1,4 @@
-// Attempt Controller: handle starting/resuming test attempts
+// Attempt Controller: handle starting/resuming test attempts and saving answers
 const pool = require('../config/db');
 
 // POST /api/attempts/start (student only)
@@ -166,16 +166,103 @@ exports.getAttempt = async (req, res) => {
             [attempt.test_id]
         );
 
+        // Fetch saved answers for this attempt
+        const [savedAnswers] = await pool.query(
+            'SELECT q_id, selected_option, is_marked FROM answers WHERE attempt_id = ?',
+            [attemptId]
+        );
+
+        // Convert to object for easy lookup: { q_id: { selected_option, is_marked } }
+        const answersMap = {};
+        savedAnswers.forEach(a => {
+            answersMap[a.q_id] = {
+                selected_option: a.selected_option,
+                is_marked: Boolean(a.is_marked)
+            };
+        });
+
         res.json({
             attempt_id: attempt.attempt_id,
             test_title: attempt.title,
             duration_min: attempt.duration_min,
             seconds_remaining: secondsRemaining,
             questions,
+            answers: answersMap,
             is_resume: true // always true for GET since attempt exists
         });
     } catch (err) {
         console.error('Get attempt error:', err);
+        res.status(500).json({ message: 'Server error' });
+    }
+};
+
+// PUT /api/attempts/:attemptId/answer (logged-in student)
+// Body: { q_id, selected_option, is_marked }
+// - Check attempt belongs to user, not finished, question belongs to test
+// - Upsert answer (insert if missing, update if exists)
+// - selected_option may be null (cleared), store in UPPERCASE
+exports.saveAnswer = async (req, res) => {
+    try {
+        const { attemptId } = req.params;
+        const { q_id, selected_option, is_marked } = req.body;
+        const user_id = req.user.user_id;
+
+        // Validate input
+        if (!q_id) {
+            return res.status(400).json({ message: 'q_id is required' });
+        }
+        if (selected_option !== null && selected_option !== undefined && !['A', 'B', 'C', 'D'].includes(selected_option.toUpperCase())) {
+            return res.status(400).json({ message: 'selected_option must be A, B, C, D or null' });
+        }
+
+        // Get attempt with test info
+        const [attempts] = await pool.query(
+            `SELECT a.attempt_id, a.user_id, a.test_id, a.end_time
+             FROM attempts a
+             WHERE a.attempt_id = ?`,
+            [attemptId]
+        );
+
+        if (attempts.length === 0) {
+            return res.status(404).json({ message: 'Attempt not found' });
+        }
+
+        const attempt = attempts[0];
+
+        // Check ownership
+        if (attempt.user_id !== user_id) {
+            return res.status(403).json({ message: 'Not authorized to modify this attempt' });
+        }
+
+        // Check if attempt is already finished
+        if (attempt.end_time) {
+            return res.status(400).json({ message: 'This attempt has already been submitted', finished: true });
+        }
+
+        // Check if question belongs to this test
+        const [questions] = await pool.query(
+            'SELECT q_id FROM questions WHERE q_id = ? AND test_id = ?',
+            [q_id, attempt.test_id]
+        );
+
+        if (questions.length === 0) {
+            return res.status(400).json({ message: 'Question does not belong to this test' });
+        }
+
+        // Upsert answer: insert if missing, update if exists
+        const optionToSave = selected_option ? selected_option.toUpperCase() : null;
+        const marked = is_marked ? 1 : 0;
+
+        await pool.query(
+            `INSERT INTO answers (attempt_id, q_id, selected_option, is_marked)
+             VALUES (?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE selected_option = VALUES(selected_option), is_marked = VALUES(is_marked)`,
+            [attemptId, q_id, optionToSave, marked]
+        );
+
+        res.json({ success: true, message: 'Answer saved' });
+    } catch (err) {
+        console.error('Save answer error:', err);
         res.status(500).json({ message: 'Server error' });
     }
 };
