@@ -63,9 +63,48 @@ export default function TestPage() {
         }
     }, [currentIndex, attemptId, data]);
 
-    // Auto-save function: calls PUT /attempts/:id/answer
+    // Optimistic update helper: update data.answers locally immediately
+    const updateAnswerOptimistic = useCallback((q_id, selected_option, is_marked) => {
+        setData(prev => {
+            if (!prev) return prev;
+            // Ensure q_id key is string for consistent lookup (JS object keys are strings)
+            const key = String(q_id);
+            const newAnswers = {
+                ...prev.answers,
+                [key]: {
+                    selected_option: selected_option?.toUpperCase() ?? null,
+                    is_marked: Boolean(is_marked)
+                }
+            };
+            return { ...prev, answers: newAnswers };
+        });
+    }, []);
+
+    // Rollback helper: restore previous answer state on API error
+    const rollbackAnswer = useCallback((q_id, previousAnswer) => {
+        setData(prev => {
+            if (!prev) return prev;
+            const key = String(q_id);
+            const newAnswers = { ...prev.answers };
+            if (previousAnswer) {
+                newAnswers[key] = previousAnswer;
+            } else {
+                delete newAnswers[key];
+            }
+            return { ...prev, answers: newAnswers };
+        });
+    }, []);
+
+    // Auto-save function: calls PUT /attempts/:id/answer with optimistic update
     const saveAnswer = useCallback(async (q_id, selected_option, is_marked) => {
         if (!data) return; // Not loaded yet
+
+        // Capture previous state for potential rollback
+        const key = String(q_id);
+        const previousAnswer = data.answers?.[key] ?? null;
+
+        // Optimistic update: update UI immediately
+        updateAnswerOptimistic(q_id, selected_option, is_marked);
 
         setSaving(true);
         setSaveStatus('saving');
@@ -81,6 +120,8 @@ export default function TestPage() {
             // Clear saved status after 2 seconds
             setTimeout(() => setSaveStatus(''), 2000);
         } catch (err) {
+            // Rollback on error
+            rollbackAnswer(q_id, previousAnswer);
             setSaveStatus('error');
             const msg = err.response?.data?.message || 'Failed to save answer';
             setSaveError(msg);
@@ -88,23 +129,23 @@ export default function TestPage() {
         } finally {
             setSaving(false);
         }
-    }, [attemptId, data]);
+    }, [attemptId, data, updateAnswerOptimistic, rollbackAnswer]);
 
     // Handlers for student actions on a question
     const handleOptionSelect = (q_id, option) => {
         // Find current saved answer to preserve is_marked
-        const saved = data?.answers?.[q_id] || {};
+        const saved = data?.answers?.[String(q_id)] || {};
         saveAnswer(q_id, option, saved.is_marked || false);
     };
 
     const handleMarkToggle = (q_id) => {
-        const saved = data?.answers?.[q_id] || {};
+        const saved = data?.answers?.[String(q_id)] || {};
         const newMarked = !saved.is_marked;
         saveAnswer(q_id, saved.selected_option || null, newMarked);
     };
 
     const handleClear = (q_id) => {
-        const saved = data?.answers?.[q_id] || {};
+        const saved = data?.answers?.[String(q_id)] || {};
         saveAnswer(q_id, null, saved.is_marked || false);
     };
 
@@ -128,7 +169,7 @@ export default function TestPage() {
         if (!data?.questions || !data?.answers) return { answered: 0, marked: 0, notAnswered: 0 };
         let answered = 0, marked = 0, notAnswered = 0;
         data.questions.forEach(q => {
-            const ans = data.answers[q.q_id];
+            const ans = data.answers[String(q.q_id)];
             if (ans?.selected_option) {
                 answered++;
                 if (ans.is_marked) marked++;
@@ -195,7 +236,7 @@ export default function TestPage() {
                                 <legend className="sr-only">Select an option</legend>
                                 <div className="options-grid-radio">
                                     {['A', 'B', 'C', 'D'].map((opt) => {
-                                        const saved = data.answers?.[currentQuestion.q_id];
+                                        const saved = data.answers?.[String(currentQuestion.q_id)];
                                         const isSelected = saved?.selected_option === opt;
                                         return (
                                             <label key={opt} className={`option-radio ${saved?.is_marked ? 'marked' : ''}`}>
@@ -222,14 +263,14 @@ export default function TestPage() {
                                 </button>
                                 <button
                                     onClick={() => handleMarkToggle(currentQuestion.q_id)}
-                                    className={`btn-secondary btn-sm ${data.answers?.[currentQuestion.q_id]?.is_marked ? 'active' : ''}`}
-                                    aria-pressed={data.answers?.[currentQuestion.q_id]?.is_marked}
+                                    className={`btn-secondary btn-sm ${data.answers?.[String(currentQuestion.q_id)]?.is_marked ? 'active' : ''}`}
+                                    aria-pressed={data.answers?.[String(currentQuestion.q_id)]?.is_marked}
                                 >
-                                    {data.answers?.[currentQuestion.q_id]?.is_marked ? '✓ Marked for Review' : 'Mark for Review'}
+                                    {data.answers?.[String(currentQuestion.q_id)]?.is_marked ? '✓ Marked for Review' : 'Mark for Review'}
                                 </button>
                                 <button
                                     onClick={() => handleClear(currentQuestion.q_id)}
-                                    disabled={!data.answers?.[currentQuestion.q_id]?.selected_option}
+                                    disabled={!data.answers?.[String(currentQuestion.q_id)]?.selected_option}
                                     className="btn-secondary btn-sm"
                                 >
                                     Clear Answer
@@ -264,7 +305,7 @@ export default function TestPage() {
                     {/* Grid of question buttons */}
                     <div className="palette-grid" role="list" aria-label="Questions">
                         {data.questions.map((q, index) => {
-                            const ans = data.answers?.[q.q_id];
+                            const ans = data.answers?.[String(q.q_id)];
                             const isAnswered = !!ans?.selected_option;
                             const isMarked = !!ans?.is_marked;
                             const isCurrent = index === currentIndex;
