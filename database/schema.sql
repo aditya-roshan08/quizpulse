@@ -59,5 +59,6 @@ CREATE TABLE IF NOT EXISTS answers (
     selected_option ENUM('A', 'B', 'C', 'D') NULL,
     is_marked BOOLEAN DEFAULT FALSE,
     FOREIGN KEY (attempt_id) REFERENCES attempts(attempt_id) ON DELETE CASCADE,
-    FOREIGN KEY (q_id) REFERENCES questions(q_id) ON DELETE CASCADE
+    FOREIGN KEY (q_id) REFERENCES questions(q_id) ON DELETE CASCADE,
+    UNIQUE KEY uq_attempt_question (attempt_id, q_id)
 );
