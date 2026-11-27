@@ -201,6 +201,7 @@ exports.getAttempt = async (req, res) => {
 // - Check attempt belongs to user, not finished, question belongs to test
 // - Upsert answer (insert if missing, update if exists)
 // - selected_option may be null (cleared), store in UPPERCASE
+// - Reject if attempt is finished OR time has run out
 exports.saveAnswer = async (req, res) => {
     try {
         const { attemptId } = req.params;
@@ -217,8 +218,9 @@ exports.saveAnswer = async (req, res) => {
 
         // Get attempt with test info
         const [attempts] = await pool.query(
-            `SELECT a.attempt_id, a.user_id, a.test_id, a.end_time
+            `SELECT a.attempt_id, a.user_id, a.test_id, a.start_time, a.end_time, t.duration_min
              FROM attempts a
+             JOIN tests t ON t.test_id = a.test_id
              WHERE a.attempt_id = ?`,
             [attemptId]
         );
@@ -237,6 +239,15 @@ exports.saveAnswer = async (req, res) => {
         // Check if attempt is already finished
         if (attempt.end_time) {
             return res.status(400).json({ message: 'This attempt has already been submitted', finished: true });
+        }
+
+        // Check if time has expired (server-side time)
+        const [timeCheck] = await pool.query(
+            `SELECT CASE WHEN ? * 60 - TIMESTAMPDIFF(SECOND, ?, NOW()) <= 0 THEN 1 ELSE 0 END as time_expired`,
+            [attempt.duration_min, attempt.start_time]
+        );
+        if (timeCheck[0].time_expired === 1) {
+            return res.status(400).json({ message: 'Time has expired for this attempt', time_expired: true });
         }
 
         // Check if question belongs to this test
@@ -263,6 +274,222 @@ exports.saveAnswer = async (req, res) => {
         res.json({ success: true, message: 'Answer saved' });
     } catch (err) {
         console.error('Save answer error:', err);
+        res.status(500).json({ message: 'Server error' });
+    }
+};
+
+// POST /api/attempts/:attemptId/submit (logged-in student)
+// - Check attempt belongs to user
+// - If already submitted, return existing result (idempotent)
+// - Score all answers by comparing with correct_option (case-insensitive)
+// - Save score and end_time (server-side) in attempts table
+// - Return: score, total_marks, correct, wrong, unanswered
+exports.submitAttempt = async (req, res) => {
+    try {
+        const { attemptId } = req.params;
+        const user_id = req.user.user_id;
+
+        // Get attempt with test info
+        const [attempts] = await pool.query(
+            `SELECT a.attempt_id, a.user_id, a.test_id, a.start_time, a.end_time, a.score, t.duration_min
+             FROM attempts a
+             JOIN tests t ON t.test_id = a.test_id
+             WHERE a.attempt_id = ?`,
+            [attemptId]
+        );
+
+        if (attempts.length === 0) {
+            return res.status(404).json({ message: 'Attempt not found' });
+        }
+
+        const attempt = attempts[0];
+
+        // Check ownership
+        if (attempt.user_id !== user_id) {
+            return res.status(403).json({ message: 'Not authorized to submit this attempt' });
+        }
+
+        // If already submitted, return existing result (idempotent)
+        if (attempt.end_time) {
+            const [result] = await pool.query(
+                `SELECT a.score, a.end_time,
+                        (SELECT SUM(marks) FROM questions WHERE test_id = ?) as total_marks
+                 FROM attempts a WHERE a.attempt_id = ?`,
+                [attempt.test_id, attemptId]
+            );
+            const totalMarks = result[0].total_marks || 0;
+            // Need to recalculate correct/wrong/unanswered for response
+            const [answers] = await pool.query(
+                `SELECT a.q_id, a.selected_option, q.correct_option, q.marks
+                 FROM answers a
+                 JOIN questions q ON q.q_id = a.q_id
+                 WHERE a.attempt_id = ?`,
+                [attemptId]
+            );
+            let correct = 0, wrong = 0, unanswered = 0;
+            answers.forEach(ans => {
+                if (ans.selected_option === null) {
+                    unanswered++;
+                } else if (ans.selected_option.toUpperCase() === ans.correct_option.toUpperCase()) {
+                    correct++;
+                } else {
+                    wrong++;
+                }
+            });
+            // Also count questions with no answer row
+            const [allQuestions] = await pool.query('SELECT q_id FROM questions WHERE test_id = ?', [attempt.test_id]);
+            const answeredQids = new Set(answers.map(a => a.q_id));
+            allQuestions.forEach(q => {
+                if (!answeredQids.has(q.q_id)) unanswered++;
+            });
+
+            return res.json({
+                score: result[0].score,
+                total_marks: totalMarks,
+                correct,
+                wrong,
+                unanswered,
+                end_time: result[0].end_time,
+                already_submitted: true
+            });
+        }
+
+        // Get all questions with correct_option and marks
+        const [questions] = await pool.query(
+            'SELECT q_id, correct_option, marks FROM questions WHERE test_id = ?',
+            [attempt.test_id]
+        );
+
+        // Get all saved answers for this attempt
+        const [answers] = await pool.query(
+            'SELECT q_id, selected_option FROM answers WHERE attempt_id = ?',
+            [attemptId]
+        );
+
+        // Build answer map for quick lookup
+        const answerMap = {};
+        answers.forEach(a => {
+            answerMap[a.q_id] = a.selected_option;
+        });
+
+        // Score each question
+        let score = 0;
+        let correct = 0, wrong = 0, unanswered = 0;
+        let totalMarks = 0;
+
+        questions.forEach(q => {
+            totalMarks += q.marks;
+            const selected = answerMap[q.q_id];
+            if (selected === null || selected === undefined) {
+                unanswered++;
+            } else if (selected.toUpperCase() === q.correct_option.toUpperCase()) {
+                score += q.marks;
+                correct++;
+            } else {
+                wrong++;
+            }
+        });
+
+        // Save score and end_time (server-side NOW())
+        await pool.query(
+            'UPDATE attempts SET score = ?, end_time = NOW() WHERE attempt_id = ?',
+            [score, attemptId]
+        );
+
+        res.json({
+            score,
+            total_marks: totalMarks,
+            correct,
+            wrong,
+            unanswered,
+            end_time: new Date().toISOString()
+        });
+    } catch (err) {
+        console.error('Submit attempt error:', err);
+        res.status(500).json({ message: 'Server error' });
+    }
+};
+
+// GET /api/attempts/:attemptId/result (logged-in student, own attempt)
+// Returns result summary for a finished attempt
+exports.getResult = async (req, res) => {
+    try {
+        const { attemptId } = req.params;
+        const user_id = req.user.user_id;
+
+        // Get attempt with test info
+        const [attempts] = await pool.query(
+            `SELECT a.attempt_id, a.user_id, a.test_id, a.start_time, a.end_time, a.score, t.title, t.duration_min
+             FROM attempts a
+             JOIN tests t ON t.test_id = a.test_id
+             WHERE a.attempt_id = ?`,
+            [attemptId]
+        );
+
+        if (attempts.length === 0) {
+            return res.status(404).json({ message: 'Attempt not found' });
+        }
+
+        const attempt = attempts[0];
+
+        // Check ownership
+        if (attempt.user_id !== user_id) {
+            return res.status(403).json({ message: 'Not authorized to view this result' });
+        }
+
+        // Must be finished
+        if (!attempt.end_time) {
+            return res.status(400).json({ message: 'Attempt not finished yet', attempt_id: attemptId });
+        }
+
+        // Get total marks
+        const [totalResult] = await pool.query(
+            'SELECT SUM(marks) as total_marks FROM questions WHERE test_id = ?',
+            [attempt.test_id]
+        );
+        const totalMarks = totalResult[0].total_marks || 0;
+
+        // Get answers with correct_option to calculate breakdown
+        const [answers] = await pool.query(
+            `SELECT a.q_id, a.selected_option, q.correct_option, q.marks
+             FROM answers a
+             JOIN questions q ON q.q_id = a.q_id
+             WHERE a.attempt_id = ?`,
+            [attemptId]
+        );
+
+        let correct = 0, wrong = 0, unanswered = 0;
+        answers.forEach(ans => {
+            if (ans.selected_option === null) {
+                unanswered++;
+            } else if (ans.selected_option.toUpperCase() === ans.correct_option.toUpperCase()) {
+                correct++;
+            } else {
+                wrong++;
+            }
+        });
+
+        // Also count questions with no answer row
+        const [allQuestions] = await pool.query('SELECT q_id FROM questions WHERE test_id = ?', [attempt.test_id]);
+        const answeredQids = new Set(answers.map(a => a.q_id));
+        allQuestions.forEach(q => {
+            if (!answeredQids.has(q.q_id)) unanswered++;
+        });
+
+        res.json({
+            attempt_id: attempt.attempt_id,
+            test_title: attempt.title,
+            score: attempt.score,
+            total_marks: totalMarks,
+            correct,
+            wrong,
+            unanswered,
+            start_time: attempt.start_time,
+            end_time: attempt.end_time,
+            duration_min: attempt.duration_min
+        });
+    } catch (err) {
+        console.error('Get result error:', err);
         res.status(500).json({ message: 'Server error' });
     }
 };

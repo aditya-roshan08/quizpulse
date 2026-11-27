@@ -16,4 +16,10 @@ router.get('/:attemptId', attemptController.getAttempt);
 // PUT /api/attempts/:attemptId/answer - save/update answer for a question (student only)
 router.put('/:attemptId/answer', attemptController.saveAnswer);
 
+// POST /api/attempts/:attemptId/submit - submit test and get score (student only)
+router.post('/:attemptId/submit', attemptController.submitAttempt);
+
+// GET /api/attempts/:attemptId/result - get result for finished attempt (student only)
+router.get('/:attemptId/result', attemptController.getResult);
+
 module.exports = router;

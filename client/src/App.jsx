@@ -7,6 +7,7 @@ import Dashboard from './pages/Dashboard';
 import AdminDashboard from './pages/AdminDashboard';
 import ManageQuestions from './pages/ManageQuestions';
 import TestPage from './pages/TestPage';
+import ResultPage from './pages/ResultPage';
 import './App.css';
 
 function App() {
@@ -33,6 +34,16 @@ function App() {
                     element={
                         <ProtectedRoute>
                             <TestPage />
+                        </ProtectedRoute>
+                    }
+                />
+
+                {/* Protected student result page */}
+                <Route
+                    path="/result/:attemptId"
+                    element={
+                        <ProtectedRoute>
+                            <ResultPage />
                         </ProtectedRoute>
                     }
                 />
