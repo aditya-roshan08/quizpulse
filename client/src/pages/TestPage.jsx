@@ -46,7 +46,7 @@ export default function TestPage() {
             navigate(`/result/${attemptId}`);
         } catch (err) {
             console.error('Auto-submit failed:', err);
-            // Still navigate to result - server may have auto-submitted
+            // Still navigate to result - server will finalize the attempt
             navigate(`/result/${attemptId}`);
         }
     }, [attemptId, navigate, submitted]);
@@ -189,6 +189,40 @@ export default function TestPage() {
         };
     }, [attemptId, secondsRemaining, submitted, navigate]);
 
+    // Re-sync timer when tab becomes visible again (handles inactive tab)
+    useEffect(() => {
+        if (secondsRemaining === null) return; // Not loaded yet
+
+        const handleVisibilityChange = async () => {
+            if (document.visibilityState === 'visible' && !submitted && secondsRemaining > 0) {
+                try {
+                    const res = await api.get(`/attempts/${attemptId}`);
+
+                    // Handle auto-submitted response
+                    if (res.data.auto_submitted) {
+                        if (syncIntervalRef.current) clearInterval(syncIntervalRef.current);
+                        if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
+                        navigate(`/result/${attemptId}`);
+                        return;
+                    }
+
+                    const serverSecs = Math.max(0, Number(res.data.seconds_remaining) || 0);
+                    // Correct timer if server time differs significantly
+                    if (Math.abs(serverSecs - secondsRemaining) > 2) {
+                        setSecondsRemaining(serverSecs);
+                    }
+                    // Refresh answers
+                    setData(res.data);
+                } catch (err) {
+                    console.warn('Visibility sync failed:', err.message);
+                }
+            }
+        };
+
+        document.addEventListener('visibilitychange', handleVisibilityChange);
+        return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
+    }, [attemptId, secondsRemaining, submitted, navigate]);
+
     // Optimistic update helper: update data.answers locally immediately
     const updateAnswerOptimistic = useCallback((q_id, selected_option, is_marked) => {
         setData(prev => {
@@ -271,11 +305,9 @@ export default function TestPage() {
             // Navigate to result page
             navigate(`/result/${attemptId}`);
         } catch (err) {
-            setSubmitted(false); // Allow retry
-            setSaveStatus('error');
-            const msg = err.response?.data?.message || 'Failed to submit test';
-            setSaveError(msg);
-            setTimeout(() => { setSaveStatus(''); setSaveError(''); }, 3000);
+            console.error('Submit failed:', err);
+            // Even if submit fails, navigate to result - server will finalize the attempt
+            navigate(`/result/${attemptId}`);
         } finally {
             setSaving(false);
         }

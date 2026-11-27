@@ -12,11 +12,29 @@ export default function ResultPage() {
     const [error, setError] = useState(null);
 
     useEffect(() => {
+        let cancelled = false;
+        let retries = 0;
+        const maxRetries = 3;
+        const retryDelay = 1000; // 1 second
+
         const fetchResult = async () => {
             try {
                 const res = await api.get(`/attempts/${attemptId}/result`);
-                setResult(res.data);
+                if (!cancelled) {
+                    setResult(res.data);
+                    setLoading(false);
+                }
             } catch (err) {
+                if (cancelled) return;
+
+                // Retry on "not finished" (400) up to 3 times, 1 second apart
+                if (err.response?.status === 400 && retries < maxRetries) {
+                    retries++;
+                    setTimeout(fetchResult, retryDelay);
+                    return;
+                }
+
+                // Handle other errors after retries exhausted
                 if (err.response?.status === 404) {
                     setError('Attempt not found');
                 } else if (err.response?.status === 403) {
@@ -26,11 +44,13 @@ export default function ResultPage() {
                 } else {
                     setError('Failed to load result');
                 }
-            } finally {
                 setLoading(false);
             }
         };
+
         fetchResult();
+
+        return () => { cancelled = true; };
     }, [attemptId]);
 
     const handleLogout = () => {
