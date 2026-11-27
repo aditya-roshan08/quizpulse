@@ -3,11 +3,12 @@ const pool = require('../config/db');
 
 /**
  * Helper: Finalize an attempt if its deadline has passed.
+ * - All time math done in SQL (no JavaScript Date) to avoid timezone offsets
  * - Checks if attempt is unfinished (end_time IS NULL) AND deadline (start_time + duration_min) has passed
  * - Scores saved answers (case-insensitive compare)
  * - Saves score and end_time = deadline in one transaction
  * - Idempotent: if end_time is already set, does nothing
- * Returns: { finalized: true, score, end_time } if finalized, { finalized: false } if not needed, or throws error
+ * Returns: { finalized: true, score, end_time, correct, wrong, unanswered, totalMarks } if finalized, { finalized: false } if not needed, or throws error
  */
 async function finalizeAttemptIfExpired(attemptId) {
     // Use a transaction to ensure atomicity
@@ -40,8 +41,10 @@ async function finalizeAttemptIfExpired(attemptId) {
 
         // Check if deadline has passed: NOW() >= start_time + duration_min minutes
         const [timeCheck] = await conn.query(
-            `SELECT CASE WHEN NOW() >= DATE_ADD(?, INTERVAL ? MINUTE) THEN 1 ELSE 0 END as deadline_passed`,
-            [attempt.start_time, attempt.duration_min]
+            `SELECT CASE WHEN NOW() >= DATE_ADD(a.start_time, INTERVAL t.duration_min MINUTE) THEN 1 ELSE 0 END as deadline_passed
+             FROM attempts a JOIN tests t ON t.test_id = a.test_id
+             WHERE a.attempt_id = ?`,
+            [attemptId]
         );
 
         if (timeCheck[0].deadline_passed === 0) {
@@ -71,18 +74,24 @@ async function finalizeAttemptIfExpired(attemptId) {
             else wrong++;
         });
 
-        // Deadline timestamp
-        const deadline = new Date(new Date(attempt.start_time).getTime() + attempt.duration_min * 60 * 1000);
-        const deadlineStr = deadline.toISOString().slice(0, 19).replace('T', ' ');
-
-        // Update attempt with score and end_time = deadline
+        // Update attempt with score and end_time = deadline (all in SQL, no JS Date)
+        // deadline = start_time + duration_min minutes
         await conn.query(
-            `UPDATE attempts SET score = ?, end_time = ? WHERE attempt_id = ?`,
-            [score, deadlineStr, attemptId]
+            `UPDATE attempts a
+             JOIN tests t ON t.test_id = a.test_id
+             SET a.score = ?, a.end_time = DATE_ADD(a.start_time, INTERVAL t.duration_min MINUTE)
+             WHERE a.attempt_id = ? AND a.end_time IS NULL`,
+            [score, attemptId]
+        );
+
+        // Fetch the end_time that was recorded by SQL
+        const [updated] = await conn.query(
+            'SELECT end_time FROM attempts WHERE attempt_id = ?',
+            [attemptId]
         );
 
         await conn.commit();
-        return { finalized: true, score, end_time: deadlineStr, correct, wrong, unanswered, totalMarks };
+        return { finalized: true, score, end_time: updated[0].end_time, correct, wrong, unanswered, totalMarks };
     } catch (err) {
         await conn.rollback();
         throw err;
