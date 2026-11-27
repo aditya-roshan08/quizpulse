@@ -1,4 +1,4 @@
-// Student Dashboard: list available tests and start attempts
+// Student Dashboard: list available tests, start attempts, and show attempt history
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api';
@@ -7,11 +7,12 @@ export default function Dashboard() {
     const navigate = useNavigate();
     const [user, setUser] = useState(null);
     const [tests, setTests] = useState([]);
+    const [attempts, setAttempts] = useState([]);
     const [loading, setLoading] = useState(true);
     const [message, setMessage] = useState({ text: '', type: '' });
     const [startingTest, setStartingTest] = useState(null); // test_id being started
 
-    // Load user and tests on mount
+    // Load user, tests, and attempts on mount
     useEffect(() => {
         const storedUser = localStorage.getItem('user');
         if (storedUser) {
@@ -19,6 +20,7 @@ export default function Dashboard() {
             if (parsedUser.role === 'student') {
                 setUser(parsedUser);
                 fetchTests();
+                fetchAttempts();
             } else {
                 // Admin redirected to admin dashboard
                 navigate('/admin');
@@ -36,6 +38,15 @@ export default function Dashboard() {
             setMessage({ text: 'Failed to load tests', type: 'error' });
         } finally {
             setLoading(false);
+        }
+    };
+
+    const fetchAttempts = async () => {
+        try {
+            const res = await api.get('/attempts/my');
+            setAttempts(res.data || []);
+        } catch (err) {
+            console.error('Failed to load attempts:', err);
         }
     };
 
@@ -63,6 +74,11 @@ export default function Dashboard() {
         }
     };
 
+    // View result page for an attempt
+    const handleViewResult = (attemptId) => {
+        navigate(`/result/${attemptId}`);
+    };
+
     const handleLogout = () => {
         localStorage.removeItem('token');
         localStorage.removeItem('user');
@@ -84,6 +100,52 @@ export default function Dashboard() {
                 </div>
 
                 {message.text && <div className={`message ${message.type}`}>{message.text}</div>}
+
+                {/* My Attempts Table */}
+                <section className="admin-section">
+                    <h3>My Attempts</h3>
+                    {attempts.length === 0 ? (
+                        <p className="empty-state">No attempts yet. Take a test to see your history here.</p>
+                    ) : (
+                        <div className="table-wrapper">
+                            <table className="tests-table">
+                                <thead>
+                                    <tr>
+                                        <th>Test</th>
+                                        <th>Subject</th>
+                                        <th>Score</th>
+                                        <th>Percentage</th>
+                                        <th>Date</th>
+                                        <th>Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {attempts.map((attempt) => (
+                                        <tr key={attempt.attempt_id}>
+                                            <td>{attempt.test_title}</td>
+                                            <td>{attempt.subject}</td>
+                                            <td>{attempt.score} / {attempt.total_marks}</td>
+                                            <td>
+                                                <span className={`percentage-badge ${getPercentageColor(attempt.percentage)}`}>
+                                                    {attempt.percentage}%
+                                                </span>
+                                            </td>
+                                            <td>{new Date(attempt.end_time).toLocaleDateString()}</td>
+                                            <td className="actions-cell">
+                                                <button
+                                                    onClick={() => handleViewResult(attempt.attempt_id)}
+                                                    className="btn-secondary btn-sm"
+                                                >
+                                                    View
+                                                </button>
+                                            </td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+                    )}
+                </section>
 
                 {/* Tests Table */}
                 <section className="admin-section">
@@ -130,4 +192,11 @@ export default function Dashboard() {
             </div>
         </div>
     );
+}
+
+// Helper: get color class for percentage
+function getPercentageColor(percentage) {
+    if (percentage >= 60) return 'green';
+    if (percentage >= 40) return 'orange';
+    return 'red';
 }

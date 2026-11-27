@@ -10,6 +10,9 @@ router.use(verifyToken);
 // POST /api/attempts/start - start or resume a test attempt
 router.post('/start', attemptController.startAttempt);
 
+// GET /api/attempts/my - get student's finished attempts (MUST be before /:attemptId)
+router.get('/my', attemptController.getMyAttempts);
+
 // GET /api/attempts/:attemptId - get attempt details with saved answers (must own the attempt)
 router.get('/:attemptId', attemptController.getAttempt);
 

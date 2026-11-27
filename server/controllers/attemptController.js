@@ -535,7 +535,7 @@ exports.submitAttempt = async (req, res) => {
 };
 
 // GET /api/attempts/:attemptId/result (logged-in student, own attempt)
-// Returns result summary for a finished attempt
+// Returns result summary for a finished attempt with review array
 exports.getResult = async (req, res) => {
     try {
         const { attemptId } = req.params;
@@ -549,7 +549,7 @@ exports.getResult = async (req, res) => {
 
         // Get attempt with test info (re-fetch in case it was just finalized)
         const [attempts] = await pool.query(
-            `SELECT a.attempt_id, a.user_id, a.test_id, a.start_time, a.end_time, a.score, t.title, t.duration_min
+            `SELECT a.attempt_id, a.user_id, a.test_id, a.start_time, a.end_time, a.score, t.title, t.duration_min, t.subject
              FROM attempts a
              JOIN tests t ON t.test_id = a.test_id
              WHERE a.attempt_id = ?`,
@@ -569,7 +569,35 @@ exports.getResult = async (req, res) => {
 
         // If attempt was just finalized by helper, we have the score already
         if (finalized.finalized) {
-            // Return result with the finalized data
+            // Build review array from questions and answers
+            const [questions] = await pool.query(
+                `SELECT q.q_id, q.question_text, q.opt_a, q.opt_b, q.opt_c, q.opt_d, q.marks, q.correct_option,
+                        a.selected_option
+                 FROM questions q
+                 LEFT JOIN answers a ON a.q_id = q.q_id AND a.attempt_id = ?
+                 WHERE q.test_id = ?
+                 ORDER BY q.q_id`,
+                [attemptId, attempt.test_id]
+            );
+
+            const review = questions.map(q => {
+                const selected = q.selected_option;
+                const is_correct = selected !== null && selected !== undefined
+                    ? selected.toUpperCase() === q.correct_option.toUpperCase()
+                    : false;
+                return {
+                    question_text: q.question_text,
+                    opt_a: q.opt_a,
+                    opt_b: q.opt_b,
+                    opt_c: q.opt_c,
+                    opt_d: q.opt_d,
+                    marks: q.marks,
+                    selected_option: selected,
+                    correct_option: q.correct_option, // only returned for finished attempts
+                    is_correct
+                };
+            });
+
             return res.json({
                 attempt_id: attempt.attempt_id,
                 test_title: attempt.title,
@@ -580,7 +608,8 @@ exports.getResult = async (req, res) => {
                 unanswered: finalized.unanswered,
                 start_time: attempt.start_time,
                 end_time: finalized.end_time,
-                duration_min: attempt.duration_min
+                duration_min: attempt.duration_min,
+                review
             });
         }
 
@@ -596,31 +625,37 @@ exports.getResult = async (req, res) => {
         );
         const totalMarks = totalResult[0].total_marks || 0;
 
-        // Get answers with correct_option to calculate breakdown
-        const [answers] = await pool.query(
-            `SELECT a.q_id, a.selected_option, q.correct_option, q.marks
-             FROM answers a
-             JOIN questions q ON q.q_id = a.q_id
-             WHERE a.attempt_id = ?`,
-            [attemptId]
+        // Get all questions with answers and correct_option for review
+        const [questions] = await pool.query(
+            `SELECT q.q_id, q.question_text, q.opt_a, q.opt_b, q.opt_c, q.opt_d, q.marks, q.correct_option,
+                    a.selected_option
+             FROM questions q
+             LEFT JOIN answers a ON a.q_id = q.q_id AND a.attempt_id = ?
+             WHERE q.test_id = ?
+             ORDER BY q.q_id`,
+            [attemptId, attempt.test_id]
         );
 
         let correct = 0, wrong = 0, unanswered = 0;
-        answers.forEach(ans => {
-            if (ans.selected_option === null) {
-                unanswered++;
-            } else if (ans.selected_option.toUpperCase() === ans.correct_option.toUpperCase()) {
-                correct++;
-            } else {
-                wrong++;
-            }
-        });
-
-        // Also count questions with no answer row
-        const [allQuestions] = await pool.query('SELECT q_id FROM questions WHERE test_id = ?', [attempt.test_id]);
-        const answeredQids = new Set(answers.map(a => a.q_id));
-        allQuestions.forEach(q => {
-            if (!answeredQids.has(q.q_id)) unanswered++;
+        const review = questions.map(q => {
+            const selected = q.selected_option;
+            const is_correct = selected !== null && selected !== undefined
+                ? selected.toUpperCase() === q.correct_option.toUpperCase()
+                : false;
+            if (selected === null || selected === undefined) unanswered++;
+            else if (is_correct) correct++;
+            else wrong++;
+            return {
+                question_text: q.question_text,
+                opt_a: q.opt_a,
+                opt_b: q.opt_b,
+                opt_c: q.opt_c,
+                opt_d: q.opt_d,
+                marks: q.marks,
+                selected_option: selected,
+                correct_option: q.correct_option, // only returned for finished attempts
+                is_correct
+            };
         });
 
         res.json({
@@ -633,10 +668,45 @@ exports.getResult = async (req, res) => {
             unanswered,
             start_time: attempt.start_time,
             end_time: attempt.end_time,
-            duration_min: attempt.duration_min
+            duration_min: attempt.duration_min,
+            review
         });
     } catch (err) {
         console.error('Get result error:', err);
+        res.status(500).json({ message: 'Server error' });
+    }
+};
+
+// GET /api/attempts/my (logged-in student)
+// Returns the student's finished attempts, newest first
+exports.getMyAttempts = async (req, res) => {
+    try {
+        const user_id = req.user.user_id;
+
+        const [attempts] = await pool.query(
+            `SELECT a.attempt_id, a.test_id, a.start_time, a.end_time, a.score,
+                    t.title, t.subject,
+                    (SELECT SUM(marks) FROM questions WHERE test_id = t.test_id) as total_marks
+             FROM attempts a
+             JOIN tests t ON t.test_id = a.test_id
+             WHERE a.user_id = ? AND a.end_time IS NOT NULL
+             ORDER BY a.end_time DESC`,
+            [user_id]
+        );
+
+        const result = attempts.map(a => ({
+            attempt_id: a.attempt_id,
+            test_title: a.title,
+            subject: a.subject,
+            score: a.score,
+            total_marks: a.total_marks || 0,
+            end_time: a.end_time,
+            percentage: a.total_marks > 0 ? Math.round((a.score / a.total_marks) * 100) : 0
+        }));
+
+        res.json(result);
+    } catch (err) {
+        console.error('Get my attempts error:', err);
         res.status(500).json({ message: 'Server error' });
     }
 };
