@@ -19,11 +19,12 @@ export default function TestPage() {
     const [saveError, setSaveError] = useState('');
 
     // Timer states
-    const [secondsRemaining, setSecondsRemaining] = useState(0);
+    const [secondsRemaining, setSecondsRemaining] = useState(null); // null = not loaded yet
     const [timerColor, setTimerColor] = useState('normal'); // 'normal' | 'warning' | 'danger'
     const [submitted, setSubmitted] = useState(false); // Prevent double submit (used in render)
     const timerIntervalRef = useRef(null);
     const syncIntervalRef = useRef(null);
+    const autoSubmittedRef = useRef(false); // Prevent double auto-submit
 
     // Submit confirmation modal
     const [showSubmitModal, setShowSubmitModal] = useState(false);
@@ -56,7 +57,9 @@ export default function TestPage() {
             try {
                 const res = await api.get(`/attempts/${attemptId}`);
                 setData(res.data);
-                setSecondsRemaining(res.data.seconds_remaining);
+                // Ensure seconds_remaining is a number (not string) and not negative
+                const secs = Math.max(0, Number(res.data.seconds_remaining) || 0);
+                setSecondsRemaining(secs);
                 // Restore current question index from sessionStorage if available
                 const savedIndex = sessionStorage.getItem(`attempt_${attemptId}_index`);
                 if (savedIndex !== null) {
@@ -79,6 +82,7 @@ export default function TestPage() {
                     } else if (timeExpired) {
                         // Time expired - still allow viewing, timer will be 0
                         setError(`${msg}. Time has expired.`);
+                        setSecondsRemaining(0);
                     } else {
                         setError(msg);
                     }
@@ -101,9 +105,13 @@ export default function TestPage() {
 
     // Timer countdown: decrement every second
     useEffect(() => {
+        // Don't start timer until secondsRemaining is loaded (not null)
+        if (secondsRemaining === null) return;
+
         if (secondsRemaining <= 0) {
-            // Time's up - auto submit once
-            if (!submitted) {
+            // Time's up - auto submit once (use ref to prevent double fire)
+            if (!autoSubmittedRef.current) {
+                autoSubmittedRef.current = true;
                 handleAutoSubmit();
             }
             return;
@@ -111,10 +119,12 @@ export default function TestPage() {
 
         timerIntervalRef.current = setInterval(() => {
             setSecondsRemaining(prev => {
+                if (prev === null) return prev; // Safety check
                 const next = prev - 1;
                 if (next <= 0) {
                     // Time's up - auto submit once
-                    if (!submitted) {
+                    if (!autoSubmittedRef.current) {
+                        autoSubmittedRef.current = true;
                         handleAutoSubmit();
                     }
                     return 0;
@@ -126,10 +136,11 @@ export default function TestPage() {
         return () => {
             if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
         };
-    }, [secondsRemaining, submitted, handleAutoSubmit]);
+    }, [secondsRemaining, handleAutoSubmit]);
 
     // Timer color based on remaining time
     useEffect(() => {
+        if (secondsRemaining === null) return; // Not loaded yet
         if (secondsRemaining <= 60) setTimerColor('danger');      // Red under 1 min
         else if (secondsRemaining <= 300) setTimerColor('warning'); // Orange under 5 min
         else setTimerColor('normal');
@@ -137,13 +148,16 @@ export default function TestPage() {
 
     // Sync with server every 30 seconds to correct timer drift
     useEffect(() => {
+        if (secondsRemaining === null) return; // Not loaded yet
+
         syncIntervalRef.current = setInterval(async () => {
-            if (secondsRemaining <= 0 || submittedRef.current) return;
+            if (secondsRemaining <= 0 || submitted) return;
             try {
                 const res = await api.get(`/attempts/${attemptId}`);
+                const serverSecs = Math.max(0, Number(res.data.seconds_remaining) || 0);
                 // Only correct if server time differs significantly (more than 2 seconds)
-                if (Math.abs(res.data.seconds_remaining - secondsRemaining) > 2) {
-                    setSecondsRemaining(res.data.seconds_remaining);
+                if (Math.abs(serverSecs - secondsRemaining) > 2) {
+                    setSecondsRemaining(serverSecs);
                 }
                 // Also refresh answers in case of concurrent updates
                 setData(res.data);
@@ -156,7 +170,7 @@ export default function TestPage() {
         return () => {
             if (syncIntervalRef.current) clearInterval(syncIntervalRef.current);
         };
-    }, [attemptId, secondsRemaining]);
+    }, [attemptId, secondsRemaining, submitted]);
 
     // Optimistic update helper: update data.answers locally immediately
     const updateAnswerOptimistic = useCallback((q_id, selected_option, is_marked) => {
@@ -252,27 +266,27 @@ export default function TestPage() {
 
     // Handlers for student actions on a question
     const handleOptionSelect = (q_id, option) => {
-        if (secondsRemaining <= 0) return; // Don't allow changes after time up
+        if (secondsRemaining === null || secondsRemaining <= 0) return; // Don't allow changes before load or after time up
         const saved = data?.answers?.[String(q_id)] || {};
         saveAnswer(q_id, option, saved.is_marked || false);
     };
 
     const handleMarkToggle = (q_id) => {
-        if (secondsRemaining <= 0) return;
+        if (secondsRemaining === null || secondsRemaining <= 0) return;
         const saved = data?.answers?.[String(q_id)] || {};
         const newMarked = !saved.is_marked;
         saveAnswer(q_id, saved.selected_option || null, newMarked);
     };
 
     const handleClear = (q_id) => {
-        if (secondsRemaining <= 0) return;
+        if (secondsRemaining === null || secondsRemaining <= 0) return;
         const saved = data?.answers?.[String(q_id)] || {};
         saveAnswer(q_id, null, saved.is_marked || false);
     };
 
     // Open submit confirmation modal
     const handleSubmitClick = () => {
-        if (secondsRemaining <= 0) return;
+        if (secondsRemaining === null || secondsRemaining <= 0) return;
         setShowSubmitModal(true);
     };
 
@@ -345,6 +359,8 @@ export default function TestPage() {
         </div>
     );
     if (!data || !data.questions?.length) return <div className="loading">No questions found</div>;
+    // Wait for timer to load from server
+    if (secondsRemaining === null) return <div className="loading">Loading test...</div>;
 
     return (
         <div className="test-page">
@@ -385,7 +401,7 @@ export default function TestPage() {
                                     {['A', 'B', 'C', 'D'].map((opt) => {
                                         const saved = data.answers?.[String(currentQuestion.q_id)];
                                         const isSelected = saved?.selected_option === opt;
-                                        const disabled = saving || secondsRemaining <= 0;
+                                        const disabled = saving || secondsRemaining === null || secondsRemaining <= 0;
                                         return (
                                             <label key={opt} className={`option-radio ${saved?.is_marked ? 'marked' : ''}`}>
                                                 <input
@@ -406,12 +422,12 @@ export default function TestPage() {
 
                             {/* Question actions */}
                             <div className="question-actions">
-                                <button onClick={goPrev} disabled={currentIndex === 0 || secondsRemaining <= 0} className="btn-secondary btn-sm">
+                                <button onClick={goPrev} disabled={currentIndex === 0 || secondsRemaining === null || secondsRemaining <= 0} className="btn-secondary btn-sm">
                                     ← Previous
                                 </button>
                                 <button
                                     onClick={() => handleMarkToggle(currentQuestion.q_id)}
-                                    disabled={secondsRemaining <= 0}
+                                    disabled={secondsRemaining === null || secondsRemaining <= 0}
                                     className={`btn-secondary btn-sm ${data.answers?.[String(currentQuestion.q_id)]?.is_marked ? 'active' : ''}`}
                                     aria-pressed={data.answers?.[String(currentQuestion.q_id)]?.is_marked}
                                 >
@@ -419,12 +435,12 @@ export default function TestPage() {
                                 </button>
                                 <button
                                     onClick={() => handleClear(currentQuestion.q_id)}
-                                    disabled={!data.answers?.[String(currentQuestion.q_id)]?.selected_option || secondsRemaining <= 0}
+                                    disabled={!data.answers?.[String(currentQuestion.q_id)]?.selected_option || secondsRemaining === null || secondsRemaining <= 0}
                                     className="btn-secondary btn-sm"
                                 >
                                     Clear Answer
                                 </button>
-                                <button onClick={goNext} disabled={currentIndex === totalQuestions - 1 || secondsRemaining <= 0} className="btn-primary btn-sm">
+                                <button onClick={goNext} disabled={currentIndex === totalQuestions - 1 || secondsRemaining === null || secondsRemaining <= 0} className="btn-primary btn-sm">
                                     Next →
                                 </button>
                             </div>
@@ -440,7 +456,7 @@ export default function TestPage() {
                         </div>
                         <button
                             onClick={handleSubmitClick}
-                            disabled={secondsRemaining <= 0 || submittedRef.current}
+                            disabled={secondsRemaining === null || secondsRemaining <= 0 || submitted}
                             className="btn-primary btn-sm submit-btn"
                         >
                             Submit Test
@@ -478,7 +494,7 @@ export default function TestPage() {
                                 <button
                                     key={q.q_id}
                                     onClick={() => goToQuestion(index)}
-                                    disabled={secondsRemaining <= 0}
+                                    disabled={secondsRemaining === null || secondsRemaining <= 0}
                                     className={`palette-btn ${statusClass}`}
                                     aria-current={isCurrent ? 'true' : 'false'}
                                     aria-label={`Question ${index + 1}${isAnswered ? ', answered' : ''}${isMarked ? ', marked for review' : ''}${isCurrent ? ', current' : ''}`}

@@ -73,7 +73,12 @@ exports.startAttempt = async (req, res) => {
                 'INSERT INTO attempts (user_id, test_id, start_time) VALUES (?, ?, NOW())',
                 [user_id, test_id]
             );
-            attempt = { attempt_id: result.insertId, start_time: new Date() };
+            // Fetch the actual start_time from DB to avoid timezone issues
+            const [attemptRow] = await pool.query(
+                'SELECT start_time FROM attempts WHERE attempt_id = ?',
+                [result.insertId]
+            );
+            attempt = { attempt_id: result.insertId, start_time: attemptRow[0].start_time };
         }
 
         // Fetch questions for this test (WITHOUT correct_option)
