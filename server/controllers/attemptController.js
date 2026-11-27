@@ -257,6 +257,13 @@ exports.getAttempt = async (req, res) => {
             });
         }
 
+        // Calculate seconds_remaining from server time (deadline = start_time + duration_min)
+        const [timeRemaining] = await pool.query(
+            `SELECT GREATEST(0, TIMESTAMPDIFF(SECOND, NOW(), DATE_ADD(?, INTERVAL ? MINUTE))) as seconds_remaining`,
+            [attempt.start_time, attempt.duration_min]
+        );
+        const secondsRemaining = timeRemaining[0].seconds_remaining;
+
         // Fetch questions for this test (WITHOUT correct_option)
         const [questions] = await pool.query(
             'SELECT q_id, question_text, opt_a, opt_b, opt_c, opt_d, marks FROM questions WHERE test_id = ? ORDER BY q_id',
