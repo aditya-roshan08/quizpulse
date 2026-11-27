@@ -56,6 +56,14 @@ export default function TestPage() {
         const fetchAttempt = async () => {
             try {
                 const res = await api.get(`/attempts/${attemptId}`);
+
+                // Handle auto-submitted response (when server auto-finishes expired attempt)
+                if (res.data.auto_submitted) {
+                    // Server auto-submitted the attempt, redirect to result page
+                    navigate(`/result/${attemptId}`);
+                    return;
+                }
+
                 setData(res.data);
                 // Ensure seconds_remaining is a number (not string) and not negative
                 const secs = Math.max(0, Number(res.data.seconds_remaining) || 0);
@@ -154,6 +162,15 @@ export default function TestPage() {
             if (secondsRemaining <= 0 || submitted) return;
             try {
                 const res = await api.get(`/attempts/${attemptId}`);
+
+                // Handle auto-submitted response during sync
+                if (res.data.auto_submitted) {
+                    if (syncIntervalRef.current) clearInterval(syncIntervalRef.current);
+                    if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
+                    navigate(`/result/${attemptId}`);
+                    return;
+                }
+
                 const serverSecs = Math.max(0, Number(res.data.seconds_remaining) || 0);
                 // Only correct if server time differs significantly (more than 2 seconds)
                 if (Math.abs(serverSecs - secondsRemaining) > 2) {
@@ -170,7 +187,7 @@ export default function TestPage() {
         return () => {
             if (syncIntervalRef.current) clearInterval(syncIntervalRef.current);
         };
-    }, [attemptId, secondsRemaining, submitted]);
+    }, [attemptId, secondsRemaining, submitted, navigate]);
 
     // Optimistic update helper: update data.answers locally immediately
     const updateAnswerOptimistic = useCallback((q_id, selected_option, is_marked) => {

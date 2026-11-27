@@ -111,7 +111,7 @@ exports.startAttempt = async (req, res) => {
 // Returns attempt details with questions (no correct_option) and server-calculated seconds_remaining
 // Checks attempt belongs to logged-in user (403 if not)
 // Returns 404 if attempt doesn't exist
-// Returns clear status if attempt is finished or time expired
+// If time expired and not yet submitted, auto-submits and returns result
 exports.getAttempt = async (req, res) => {
     try {
         const { attemptId } = req.params;
@@ -157,11 +157,49 @@ exports.getAttempt = async (req, res) => {
         const secondsRemaining = timeRemaining[0].seconds_remaining;
         const timeExpired = timeRemaining[0].time_expired === 1;
 
+        // If time expired, auto-submit the attempt (score saved answers, record deadline)
         if (timeExpired) {
-            return res.status(400).json({
-                message: 'Time has expired for this attempt',
+            // Score the saved answers
+            const [questions] = await pool.query(
+                'SELECT q_id, correct_option, marks FROM questions WHERE test_id = ?',
+                [attempt.test_id]
+            );
+            const [answers] = await pool.query(
+                'SELECT q_id, selected_option FROM answers WHERE attempt_id = ?',
+                [attemptId]
+            );
+            const answerMap = {};
+            answers.forEach(a => { answerMap[a.q_id] = a.selected_option; });
+
+            let score = 0, correct = 0, wrong = 0, unanswered = 0, totalMarks = 0;
+            questions.forEach(q => {
+                totalMarks += q.marks;
+                const selected = answerMap[q.q_id];
+                if (selected === null || selected === undefined) unanswered++;
+                else if (selected.toUpperCase() === q.correct_option.toUpperCase()) { score += q.marks; correct++; }
+                else wrong++;
+            });
+
+            // Save score and end_time = deadline (since time already expired)
+            await pool.query(
+                `UPDATE attempts
+                 SET score = ?,
+                     end_time = DATE_ADD(start_time, INTERVAL duration_min MINUTE)
+                 WHERE attempt_id = ?`,
+                [score, attemptId]
+            );
+
+            const [updated] = await pool.query('SELECT end_time FROM attempts WHERE attempt_id = ?', [attemptId]);
+
+            return res.json({
+                score,
+                total_marks: totalMarks,
+                correct,
+                wrong,
+                unanswered,
+                end_time: updated[0].end_time,
                 time_expired: true,
-                attempt_id: attempt.attempt_id
+                auto_submitted: true
             });
         }
 
@@ -287,7 +325,7 @@ exports.saveAnswer = async (req, res) => {
 // - Check attempt belongs to user
 // - If already submitted, return existing result (idempotent)
 // - Score all answers by comparing with correct_option (case-insensitive)
-// - Save score and end_time (server-side) in attempts table
+// - Save score and end_time = LEAST(NOW(), deadline) so late submits record deadline
 // - Return: score, total_marks, correct, wrong, unanswered
 exports.submitAttempt = async (req, res) => {
     try {
@@ -395,10 +433,19 @@ exports.submitAttempt = async (req, res) => {
             }
         });
 
-        // Save score and end_time (server-side NOW())
+        // Save score and end_time = LEAST(NOW(), deadline) so late submit records deadline
         await pool.query(
-            'UPDATE attempts SET score = ?, end_time = NOW() WHERE attempt_id = ?',
+            `UPDATE attempts
+             SET score = ?,
+                 end_time = LEAST(NOW(), DATE_ADD(start_time, INTERVAL duration_min MINUTE))
+             WHERE attempt_id = ?`,
             [score, attemptId]
+        );
+
+        // Get the actual end_time that was recorded
+        const [updated] = await pool.query(
+            'SELECT end_time FROM attempts WHERE attempt_id = ?',
+            [attemptId]
         );
 
         res.json({
@@ -407,7 +454,7 @@ exports.submitAttempt = async (req, res) => {
             correct,
             wrong,
             unanswered,
-            end_time: new Date().toISOString()
+            end_time: updated[0].end_time
         });
     } catch (err) {
         console.error('Submit attempt error:', err);
