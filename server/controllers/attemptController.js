@@ -603,6 +603,7 @@ exports.getResult = async (req, res) => {
             return res.json({
                 attempt_id: attempt.attempt_id,
                 test_title: attempt.title,
+                subject: attempt.subject, // include subject for frontend badge
                 score: finalized.score,
                 total_marks: finalized.totalMarks,
                 correct: finalized.correct,
@@ -663,6 +664,7 @@ exports.getResult = async (req, res) => {
         res.json({
             attempt_id: attempt.attempt_id,
             test_title: attempt.title,
+            subject: attempt.subject, // include subject for frontend badge
             score: attempt.score,
             total_marks: totalMarks,
             correct,
