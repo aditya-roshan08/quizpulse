@@ -526,7 +526,6 @@ export default function TestPage() {
                                 {['A', 'B', 'C', 'D'].map((opt) => {
                                     const saved = data.answers?.[String(currentQuestion.q_id)];
                                     const isSelected = saved?.selected_option === opt;
-                                    const isMarked = saved?.is_marked === true;
                                     const disabled = saving || secondsRemaining === null || secondsRemaining <= 0;
 
                                     return (
@@ -535,7 +534,7 @@ export default function TestPage() {
                                             type="button"
                                             onClick={() => handleOptionSelect(currentQuestion.q_id, opt)}
                                             disabled={disabled}
-                                            className={`option-card ${isSelected ? 'selected' : ''} ${isMarked ? 'marked' : ''} ${disabled ? 'disabled' : ''}`}
+                                            className={`option-card ${isSelected ? 'selected' : ''} ${disabled ? 'disabled' : ''}`}
                                             aria-pressed={isSelected}
                                             aria-label={`Option ${opt}: ${currentQuestion[`opt_${opt.toLowerCase()}`]}`}
                                         >
@@ -563,11 +562,11 @@ export default function TestPage() {
                                     <button
                                         onClick={() => handleMarkToggle(currentQuestion.q_id)}
                                         disabled={secondsRemaining === null || secondsRemaining <= 0}
-                                        className={`btn btn-secondary btn-sm ${data.answers?.[String(currentQuestion.q_id)]?.is_marked ? 'active' : ''}`}
+                                        className={`btn btn-secondary btn-sm ${data.answers?.[String(currentQuestion.q_id)]?.is_marked ? 'btn-warning' : ''}`}
                                         aria-pressed={data.answers?.[String(currentQuestion.q_id)]?.is_marked}
                                         aria-label={data.answers?.[String(currentQuestion.q_id)]?.is_marked ? 'Unmark for review' : 'Mark for review'}
                                     >
-                                        <Flag className={`icon-sm mr-2 ${data.answers?.[String(currentQuestion.q_id)]?.is_marked ? 'text-warning' : ''}`} aria-hidden="true" />
+                                        <Flag className={`icon-sm mr-2 ${data.answers?.[String(currentQuestion.q_id)]?.is_marked ? 'fill-current' : ''}`} aria-hidden="true" />
                                         {data.answers?.[String(currentQuestion.q_id)]?.is_marked ? 'Marked for Review' : 'Mark for Review'}
                                     </button>
 

@@ -178,6 +178,20 @@ body {
   box-shadow: var(--shadow-md);
 }
 
+/* Warning button - orange (for Mark for Review active state) */
+.btn-warning {
+  background-color: var(--color-warning);
+  color: var(--color-warning-text);
+  border: 2px solid var(--color-warning);
+}
+
+.btn-warning:hover:not(:disabled) {
+  background-color: var(--color-warning-dark);
+  border-color: var(--color-warning-dark);
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-md);
+}
+
 /* Ghost button - no background */
 .btn-ghost {
   background-color: transparent;
@@ -2335,14 +2349,6 @@ select.input:focus {
 
 .option-card.selected {
   background: var(--color-primary-light);
-  border-color: var(--color-primary);
-}
-
-.option-card.marked {
-  border-color: var(--color-warning);
-}
-
-.option-card.marked.selected {
   border-color: var(--color-primary);
 }
 

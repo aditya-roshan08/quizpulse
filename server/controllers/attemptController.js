@@ -117,7 +117,7 @@ exports.startAttempt = async (req, res) => {
 
         // Check if test exists and has questions
         const [tests] = await pool.query(
-            'SELECT test_id, title, duration_min FROM tests WHERE test_id = ?',
+            'SELECT test_id, title, subject, duration_min FROM tests WHERE test_id = ?',
             [test_id]
         );
         if (tests.length === 0) {
@@ -195,6 +195,7 @@ exports.startAttempt = async (req, res) => {
         res.json({
             attempt_id: attempt.attempt_id,
             test_title: test.title,
+            subject: test.subject, // include subject for frontend badge
             duration_min: test.duration_min,
             seconds_remaining: timeRemaining[0].seconds_remaining,
             questions,
@@ -225,7 +226,7 @@ exports.getAttempt = async (req, res) => {
         // Get attempt with test info (re-fetch in case it was just finalized)
         const [attempts] = await pool.query(
             `SELECT a.attempt_id, a.user_id, a.test_id, a.start_time, a.end_time, a.score,
-                    t.title, t.duration_min
+                    t.title, t.subject, t.duration_min
              FROM attempts a
              JOIN tests t ON t.test_id = a.test_id
              WHERE a.attempt_id = ?`,
@@ -297,6 +298,7 @@ exports.getAttempt = async (req, res) => {
         res.json({
             attempt_id: attempt.attempt_id,
             test_title: attempt.title,
+            subject: attempt.subject, // include subject for frontend badge
             duration_min: attempt.duration_min,
             seconds_remaining: secondsRemaining,
             questions,
