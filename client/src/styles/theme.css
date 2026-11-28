@@ -19,6 +19,7 @@
   --color-success-bg: #dcfce7;     /* Light green background */
   --color-success-text: #166534;   /* Dark green text */
   --color-warning: #f59e0b;        /* Amber */
+  --color-warning-dark: #d97706;   /* Darker amber for hover */
   --color-warning-bg: #fff7ed;     /* Light amber background */
   --color-warning-text: #c2410c;   /* Dark amber text */
   --color-danger: #dc2626;         /* Red */
@@ -179,9 +180,10 @@ body {
 }
 
 /* Warning button - orange (for Mark for Review active state) */
+/* White text on solid orange for readability */
 .btn-warning {
   background-color: var(--color-warning);
-  color: var(--color-warning-text);
+  color: white;
   border: 2px solid var(--color-warning);
 }
 
@@ -2388,6 +2390,10 @@ select.input:focus {
   font-size: 15px;
   color: var(--color-text);
   line-height: 1.5;
+  text-align: left;
+  word-wrap: break-word;
+  overflow-wrap: anywhere;
+  min-width: 0; /* Allow flex item to shrink below content width */
 }
 
 .option-check {
@@ -2552,6 +2558,57 @@ select.input:focus {
   border-color: var(--color-primary);
 }
 
+/* Palette Counts Pills (below title, single row) */
+.palette-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.palette-count-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-3);
+  font-size: 12px;
+  font-weight: 500;
+  border-radius: var(--radius-full);
+  background: var(--color-background);
+  border: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+}
+
+.palette-count-pill.answered {
+  background: var(--color-success-bg);
+  border-color: var(--color-success);
+  color: var(--color-success-text);
+}
+
+.palette-count-pill.marked {
+  background: var(--color-warning-bg);
+  border-color: var(--color-warning);
+  color: var(--color-warning-text);
+}
+
+.palette-count-pill.not-answered {
+  background: var(--color-background);
+  border-color: var(--color-border);
+  color: var(--color-text-muted);
+}
+
+.palette-count-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.palette-count-pill.answered .palette-count-dot { background: var(--color-success); }
+.palette-count-pill.marked .palette-count-dot { background: var(--color-warning); }
+.palette-count-pill.not-answered .palette-count-dot { background: var(--color-border); }
+
+/* Palette Grid Buttons - updated for current question with status color + indigo ring */
 .palette-grid {
   display: grid;
   grid-template-columns: repeat(6, 1fr);
@@ -2572,6 +2629,7 @@ select.input:focus {
   display: flex;
   align-items: center;
   justify-content: center;
+  position: relative; /* For green dot positioning */
 }
 
 .palette-btn:hover:not(:disabled) {
@@ -2585,18 +2643,49 @@ select.input:focus {
   transform: none;
 }
 
+/* Base status colors (non-current) */
 .palette-btn.not-answered { background: var(--color-border); color: var(--color-text-muted); }
 .palette-btn.answered { background: var(--color-success-bg); color: var(--color-success-text); border-color: var(--color-success); }
 .palette-btn.marked { background: var(--color-warning-bg); color: var(--color-warning-text); border-color: var(--color-warning); }
+
+/* Current question: keeps status color + thicker indigo ring (box-shadow) */
 .palette-btn.current {
-  background: var(--color-primary-light);
-  border-color: var(--color-primary);
-  color: var(--color-primary-dark);
-  box-shadow: 0 0 0 3px var(--color-primary-light);
+  box-shadow: 0 0 0 3px var(--color-primary);
 }
 
-.palette-btn.current.answered { background: var(--color-primary-light); border-color: var(--color-primary); color: var(--color-primary-dark); }
-.palette-btn.current.marked { background: var(--color-warning-bg); border-color: var(--color-primary); color: var(--color-warning-text); }
+/* Current + answered: green bg + indigo ring */
+.palette-btn.current.answered {
+  background: var(--color-success-bg);
+  color: var(--color-success-text);
+  border-color: var(--color-success);
+}
+
+/* Current + marked: orange bg + indigo ring */
+.palette-btn.current.marked {
+  background: var(--color-warning-bg);
+  color: var(--color-warning-text);
+  border-color: var(--color-warning);
+}
+
+/* Current + not answered: grey bg + indigo ring */
+.palette-btn.current.not-answered {
+  background: var(--color-border);
+  color: var(--color-text-muted);
+  border-color: var(--color-border);
+}
+
+/* Green dot for answered+marked current question */
+.palette-green-dot {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 10px;
+  height: 10px;
+  background: var(--color-success);
+  border: 2px solid var(--color-surface);
+  border-radius: 50%;
+  flex-shrink: 0;
+}
 
 /* Modal Overlay (Submit Confirmation) */
 .modal-overlay {

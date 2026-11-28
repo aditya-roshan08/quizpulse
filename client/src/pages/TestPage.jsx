@@ -500,8 +500,7 @@ export default function TestPage() {
                         <div className="progress-bar-fill" style={{ width: `${progressPercent}%` }} />
                     </div>
                     <div className="progress-bar-labels">
-                        <span>Answered: <strong>{answeredCount}</strong></span>
-                        <span>Total: <strong>{totalQuestions}</strong></span>
+                        <span><strong>{answeredCount} of {totalQuestions} answered</strong></span>
                     </div>
                 </div>
             </div>
@@ -628,28 +627,26 @@ export default function TestPage() {
                 <aside className="palette-sidebar" aria-label="Question palette">
                     <div className="palette-header">
                         <h2 className="palette-title">Question Palette</h2>
-                        <div className="palette-summary">
-                            <span className="palette-summary-item">
-                                <span className="palette-summary-dot answered" aria-hidden="true" />
+                        {/* Counts as pills - single row below title */}
+                        <div className="palette-counts" role="status" aria-live="polite">
+                            <span className="palette-count-pill answered">
+                                <span className="palette-count-dot" aria-hidden="true" />
                                 <span>{summary.answered} Answered</span>
                             </span>
-                            <span className="palette-summary-item">
-                                <span className="palette-summary-dot marked" aria-hidden="true" />
+                            <span className="palette-count-pill marked">
+                                <span className="palette-count-dot" aria-hidden="true" />
                                 <span>{summary.marked} Marked</span>
                             </span>
-                            <span className="palette-summary-item">
-                                <span className="palette-summary-dot not-answered" aria-hidden="true" />
+                            <span className="palette-count-pill not-answered">
+                                <span className="palette-count-dot" aria-hidden="true" />
                                 <span>{summary.notAnswered} Not Answered</span>
                             </span>
                         </div>
                     </div>
 
-                    {/* Legend */}
+                    {/* Legend - only show Current indicator (others shown in counts above) */}
                     <div className="palette-legend" role="img" aria-label="Palette color legend">
-                        <span className="legend-item"><span className="legend-color not-answered"></span> Not Answered</span>
-                        <span className="legend-item"><span className="legend-color answered"></span> Answered</span>
-                        <span className="legend-item"><span className="legend-color marked"></span> Marked for Review</span>
-                        <span className="legend-item"><span className="legend-color current"></span> Current</span>
+                        <span className="legend-item"><span className="legend-color current"></span> Current Question</span>
                     </div>
 
                     {/* Grid of question buttons */}
@@ -660,23 +657,30 @@ export default function TestPage() {
                             const isMarked = !!ans?.is_marked;
                             const isCurrent = index === currentIndex;
 
-                            // Determine color class
+                            // Determine base status class (for non-current questions)
                             let statusClass = 'not-answered';
-                            if (isCurrent) statusClass = 'current';
-                            else if (isMarked) statusClass = 'marked';
+                            if (isMarked) statusClass = 'marked';
                             else if (isAnswered) statusClass = 'answered';
+
+                            // For current question: combine status with current
+                            // We'll use CSS to handle: current keeps status color + indigo ring
+                            const className = `palette-btn ${statusClass}${isCurrent ? ' current' : ''}`;
+
+                            // For answered+marked current: add a green dot indicator
+                            const showGreenDot = isCurrent && isAnswered && isMarked;
 
                             return (
                                 <button
                                     key={q.q_id}
                                     onClick={() => goToQuestion(index)}
                                     disabled={secondsRemaining === null || secondsRemaining <= 0}
-                                    className={`palette-btn ${statusClass}`}
+                                    className={className}
                                     aria-current={isCurrent ? 'true' : 'false'}
                                     aria-label={`Question ${index + 1}${isAnswered ? ', answered' : ''}${isMarked ? ', marked for review' : ''}${isCurrent ? ', current' : ''}`}
                                     role="listitem"
                                 >
                                     {index + 1}
+                                    {showGreenDot && <span className="palette-green-dot" aria-hidden="true" />}
                                 </button>
                             );
                         })}
