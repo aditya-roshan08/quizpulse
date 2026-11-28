@@ -126,9 +126,9 @@ export default function Dashboard() {
             {/* Shared Navbar */}
             <Navbar onLogout={handleLogout} />
 
-            {/* Page Header - left-aligned */}
+            {/* Page Header - left-aligned, uses .container for consistent width */}
             <header className="dashboard-header">
-                <div className="dashboard-header-inner">
+                <div className="container">
                     <div className="dashboard-greeting">
                         <h1>Welcome back, {user.name}</h1>
                         <p>Ready to practice? Pick a test below to get started.</p>
@@ -136,8 +136,9 @@ export default function Dashboard() {
                 </div>
             </header>
 
-            {/* Main Content */}
+            {/* Main Content - uses .container for consistent width with header and cards */}
             <main className="dashboard-main">
+                <div className="container">
                 {/* Toast Message */}
                 {message.text && (
                     <div className={`alert alert-${message.type === 'error' ? 'error' : 'success'} mb-4`} role="alert">
@@ -309,9 +310,9 @@ export default function Dashboard() {
                                     </tbody>
                                 </table>
                             </div>
-                            {/* Show all / Show less toggle */}
+                            {/* Show all / Show less toggle - centered under table */}
                             {sortedAttempts.length > 5 && (
-                                <div className="attempts-toggle" style={{ textAlign: 'center', marginTop: '12px' }}>
+                                <div className="attempts-toggle">
                                     <button
                                         onClick={() => setShowAllAttempts(!showAllAttempts)}
                                         className="btn btn-secondary btn-sm"
@@ -334,6 +335,7 @@ export default function Dashboard() {
                         </>
                     )}
                 </section>
+                </div>
             </main>
         </div>
     );
