@@ -2,6 +2,7 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import api from '../api';
+import { Clock, Flag, Check, ChevronLeft, ChevronRight, X } from 'lucide-react';
 
 export default function TestPage() {
     const { attemptId } = useParams();
@@ -397,125 +398,252 @@ export default function TestPage() {
     const summary = getSummary();
     const totalQuestions = data?.questions?.length || 0;
     const answeredCount = summary.answered;
+    const markedCount = summary.marked;
+    const progressPercent = totalQuestions > 0 ? Math.round((answeredCount / totalQuestions) * 100) : 0;
 
-    if (loading) return <div className="loading">Loading test...</div>;
-    if (error && !data) return (
-        <div className="dashboard-container">
-            <div className="dashboard-card">
-                <div className="message error">{error}</div>
-                <button onClick={() => navigate('/dashboard')} className="btn-secondary">Back to Dashboard</button>
+    // Timer color class for pill
+    const timerPillClass = secondsRemaining <= 60 ? 'danger' : secondsRemaining <= 300 ? 'warning' : '';
+
+    // Loading state
+    if (loading) {
+        return (
+            <div className="test-loading">
+                <div className="test-loading-card">
+                    <div className="spinner" />
+                    <p>Loading test...</p>
+                </div>
             </div>
-        </div>
-    );
-    if (!data || !data.questions?.length) return <div className="loading">No questions found</div>;
+        );
+    }
+
+    // Error state (no data)
+    if (error && !data) {
+        return (
+            <div className="test-error">
+                <div className="test-error-card">
+                    <div className="alert alert-error" role="alert">
+                        {error}
+                    </div>
+                    <button onClick={() => navigate('/dashboard')} className="btn btn-primary">
+                        Back to Dashboard
+                    </button>
+                </div>
+            </div>
+        );
+    }
+
+    // No questions
+    if (!data || !data.questions?.length) {
+        return (
+            <div className="test-loading">
+                <div className="test-loading-card">
+                    <div className="spinner" />
+                    <p>No questions found</p>
+                </div>
+            </div>
+        );
+    }
+
     // Wait for timer to load from server
-    if (secondsRemaining === null) return <div className="loading">Loading test...</div>;
+    if (secondsRemaining === null) {
+        return (
+            <div className="test-loading">
+                <div className="test-loading-card">
+                    <div className="spinner" />
+                    <p>Loading test...</p>
+                </div>
+            </div>
+        );
+    }
+
+    const isLastQuestion = currentIndex === totalQuestions - 1;
 
     return (
         <div className="test-page">
-            {/* Header */}
-            <header className="test-header">
-                <div className="test-title-area">
-                    <h2>{data.test_title}</h2>
-                    <div className="timer-container">
-                        <span className={`timer-display ${timerColor}`}>{formatTime(secondsRemaining)}</span>
-                        {secondsRemaining <= 0 && <span className="timer-expired">Time's up!</span>}
+            {/* Auto-submit overlay (full screen) */}
+            {autoSubmittedRef.current && secondsRemaining <= 0 && (
+                <div className="autosubmit-overlay" role="alert" aria-live="assertive">
+                    <div className="spinner" />
+                    <h3>Time is up!</h3>
+                    <p>Submitting your test automatically...</p>
+                </div>
+            )}
+
+            {/* Sticky Top Bar */}
+            <header className="test-topbar">
+                <div className="test-topbar-inner">
+                    <div className="test-topbar-left">
+                        <h1 className="test-topbar-title">{data.test_title}</h1>
+                        <span className="badge badge-primary test-topbar-subject">{data.subject}</span>
                     </div>
-                </div>
-                <div className="test-meta">
-                    <span>Q{currentIndex + 1} of {totalQuestions}</span>
-                    <button onClick={handleLogout} className="btn-secondary btn-sm">Logout</button>
-                </div>
-            </header>
-
-            {/* Main content: Question area + Palette sidebar */}
-            <main className="test-main">
-                {/* Question Panel */}
-                <section className="question-panel" role="main" aria-label="Question">
-                    {currentQuestion && (
-                        <article className="question-card">
-                            {/* Question number badge */}
-                            <div className="question-header">
-                                <span className="question-number">Question {currentIndex + 1}</span>
-                                <span className="question-marks">{currentQuestion.marks} mark{currentQuestion.marks > 1 ? 's' : ''}</span>
-                            </div>
-
-                            {/* Question text */}
-                            <p className="question-text">{currentQuestion.question_text}</p>
-
-                            {/* Options as radio buttons */}
-                            <fieldset className="options-fieldset">
-                                <legend className="sr-only">Select an option</legend>
-                                <div className="options-grid-radio">
-                                    {['A', 'B', 'C', 'D'].map((opt) => {
-                                        const saved = data.answers?.[String(currentQuestion.q_id)];
-                                        const isSelected = saved?.selected_option === opt;
-                                        const disabled = saving || secondsRemaining === null || secondsRemaining <= 0;
-                                        return (
-                                            <label key={opt} className={`option-radio ${saved?.is_marked ? 'marked' : ''}`}>
-                                                <input
-                                                    type="radio"
-                                                    name={`q_${currentQuestion.q_id}`}
-                                                    value={opt}
-                                                    checked={isSelected}
-                                                    onChange={() => handleOptionSelect(currentQuestion.q_id, opt)}
-                                                    disabled={disabled}
-                                                />
-                                                <span className="option-letter">{opt}.</span>
-                                                <span className="option-text">{currentQuestion[`opt_${opt.toLowerCase()}`]}</span>
-                                            </label>
-                                        );
-                                    })}
-                                </div>
-                            </fieldset>
-
-                            {/* Question actions */}
-                            <div className="question-actions">
-                                <button onClick={goPrev} disabled={currentIndex === 0 || secondsRemaining === null || secondsRemaining <= 0} className="btn-secondary btn-sm">
-                                    ← Previous
-                                </button>
-                                <button
-                                    onClick={() => handleMarkToggle(currentQuestion.q_id)}
-                                    disabled={secondsRemaining === null || secondsRemaining <= 0}
-                                    className={`btn-secondary btn-sm ${data.answers?.[String(currentQuestion.q_id)]?.is_marked ? 'active' : ''}`}
-                                    aria-pressed={data.answers?.[String(currentQuestion.q_id)]?.is_marked}
-                                >
-                                    {data.answers?.[String(currentQuestion.q_id)]?.is_marked ? '✓ Marked for Review' : 'Mark for Review'}
-                                </button>
-                                <button
-                                    onClick={() => handleClear(currentQuestion.q_id)}
-                                    disabled={!data.answers?.[String(currentQuestion.q_id)]?.selected_option || secondsRemaining === null || secondsRemaining <= 0}
-                                    className="btn-secondary btn-sm"
-                                >
-                                    Clear Answer
-                                </button>
-                                <button onClick={goNext} disabled={currentIndex === totalQuestions - 1 || secondsRemaining === null || secondsRemaining <= 0} className="btn-primary btn-sm">
-                                    Next →
-                                </button>
-                            </div>
-                        </article>
-                    )}
-
-                    {/* Summary line + Submit button */}
-                    <div className="test-summary-bar">
-                        <div className="test-summary">
-                            <span>Answered: <strong>{summary.answered}</strong></span>
-                            <span>Marked: <strong>{summary.marked}</strong></span>
-                            <span>Not Answered: <strong>{summary.notAnswered}</strong></span>
+                    <div className="test-topbar-right">
+                        <div className={`timer-pill ${timerPillClass}`} role="timer" aria-live="polite" aria-label={`Time remaining: ${formatTime(secondsRemaining)}`}>
+                            <Clock className="timer-pill-icon" aria-hidden="true" />
+                            <span>{formatTime(secondsRemaining)}</span>
                         </div>
                         <button
                             onClick={handleSubmitClick}
-                            disabled={secondsRemaining === null || secondsRemaining <= 0 || submitted}
-                            className="btn-primary btn-sm submit-btn"
+                            disabled={secondsRemaining <= 0 || submitted}
+                            className="btn btn-primary"
+                            aria-label="Submit test"
                         >
                             Submit Test
                         </button>
                     </div>
+                </div>
+            </header>
+
+            {/* Progress Bar */}
+            <div className="test-progress">
+                <div className="test-progress-inner">
+                    <div className="progress-bar-wrap" role="progressbar" aria-valuenow={progressPercent} aria-valuemin={0} aria-valuemax={100} aria-label="Question progress">
+                        <div className="progress-bar-fill" style={{ width: `${progressPercent}%` }} />
+                    </div>
+                    <div className="progress-bar-labels">
+                        <span>Answered: <strong>{answeredCount}</strong></span>
+                        <span>Total: <strong>{totalQuestions}</strong></span>
+                    </div>
+                </div>
+            </div>
+
+            {/* Main Content: Question Panel + Palette Sidebar */}
+            <main className="test-content" role="main">
+                {/* Question Panel (Left Column) */}
+                <section className="question-panel" aria-label="Question">
+                    {currentQuestion && (
+                        <article className="question-card">
+                            {/* Question Header */}
+                            <div className="question-card-header">
+                                <span className="question-number-badge">Question {currentIndex + 1} of {totalQuestions}</span>
+                                <span className="question-marks-badge">{currentQuestion.marks} mark{currentQuestion.marks > 1 ? 's' : ''}</span>
+                            </div>
+
+                            {/* Question Text */}
+                            <p className="question-text">{currentQuestion.question_text}</p>
+
+                            {/* Option Cards */}
+                            <div className="options-grid">
+                                {['A', 'B', 'C', 'D'].map((opt) => {
+                                    const saved = data.answers?.[String(currentQuestion.q_id)];
+                                    const isSelected = saved?.selected_option === opt;
+                                    const isMarked = saved?.is_marked === true;
+                                    const disabled = saving || secondsRemaining === null || secondsRemaining <= 0;
+
+                                    return (
+                                        <button
+                                            key={opt}
+                                            type="button"
+                                            onClick={() => handleOptionSelect(currentQuestion.q_id, opt)}
+                                            disabled={disabled}
+                                            className={`option-card ${isSelected ? 'selected' : ''} ${isMarked ? 'marked' : ''} ${disabled ? 'disabled' : ''}`}
+                                            aria-pressed={isSelected}
+                                            aria-label={`Option ${opt}: ${currentQuestion[`opt_${opt.toLowerCase()}`]}`}
+                                        >
+                                            <span className="option-letter-circle">{opt}</span>
+                                            <span className="option-text">{currentQuestion[`opt_${opt.toLowerCase()}`]}</span>
+                                            {isSelected && <Check className="option-check" aria-hidden="true" />}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+
+                            {/* Question Footer */}
+                            <div className="question-footer">
+                                <div className="question-nav">
+                                    <button
+                                        onClick={goPrev}
+                                        disabled={currentIndex === 0 || secondsRemaining === null || secondsRemaining <= 0}
+                                        className="btn btn-secondary btn-sm"
+                                        aria-label="Previous question"
+                                    >
+                                        <ChevronLeft className="icon-sm mr-2" aria-hidden="true" />
+                                        Previous
+                                    </button>
+
+                                    <button
+                                        onClick={() => handleMarkToggle(currentQuestion.q_id)}
+                                        disabled={secondsRemaining === null || secondsRemaining <= 0}
+                                        className={`btn btn-secondary btn-sm ${data.answers?.[String(currentQuestion.q_id)]?.is_marked ? 'active' : ''}`}
+                                        aria-pressed={data.answers?.[String(currentQuestion.q_id)]?.is_marked}
+                                        aria-label={data.answers?.[String(currentQuestion.q_id)]?.is_marked ? 'Unmark for review' : 'Mark for review'}
+                                    >
+                                        <Flag className={`icon-sm mr-2 ${data.answers?.[String(currentQuestion.q_id)]?.is_marked ? 'text-warning' : ''}`} aria-hidden="true" />
+                                        {data.answers?.[String(currentQuestion.q_id)]?.is_marked ? 'Marked for Review' : 'Mark for Review'}
+                                    </button>
+
+                                    <button
+                                        onClick={() => handleClear(currentQuestion.q_id)}
+                                        disabled={!data.answers?.[String(currentQuestion.q_id)]?.selected_option || secondsRemaining === null || secondsRemaining <= 0}
+                                        className="btn btn-ghost btn-sm"
+                                        aria-label="Clear answer"
+                                    >
+                                        Clear Answer
+                                    </button>
+
+                                    {isLastQuestion ? (
+                                        <span className="text-muted text-sm" style={{ display: 'flex', alignItems: 'center', padding: '0 8px' }}>
+                                            Last question — use Submit Test
+                                        </span>
+                                    ) : (
+                                        <button
+                                            onClick={goNext}
+                                            disabled={secondsRemaining === null || secondsRemaining <= 0}
+                                            className="btn btn-primary btn-sm"
+                                            aria-label="Next question"
+                                        >
+                                            Next
+                                            <ChevronRight className="icon-sm ml-2" aria-hidden="true" />
+                                        </button>
+                                    )}
+                                </div>
+
+                                {/* Save Status Inline */}
+                                {saveStatus && (
+                                    <div className={`save-status-inline ${saveStatus}`} role="status" aria-live="polite">
+                                        {saveStatus === 'saving' && (
+                                            <>
+                                                <div className="spinner-sm" aria-hidden="true" />
+                                                Saving...
+                                            </>
+                                        )}
+                                        {saveStatus === 'saved' && (
+                                            <>
+                                                <Check className="icon-sm" aria-hidden="true" />
+                                                Saved
+                                            </>
+                                        )}
+                                        {saveStatus === 'error' && (
+                                            <>
+                                                <X className="icon-sm" aria-hidden="true" />
+                                                {saveError}
+                                            </>
+                                        )}
+                                    </div>
+                                )}
+                            </div>
+                        </article>
+                    )}
                 </section>
 
-                {/* Question Palette Sidebar */}
+                {/* Palette Sidebar (Right Column) */}
                 <aside className="palette-sidebar" aria-label="Question palette">
-                    <h3>Question Palette</h3>
+                    <div className="palette-header">
+                        <h2 className="palette-title">Question Palette</h2>
+                        <div className="palette-summary">
+                            <span className="palette-summary-item">
+                                <span className="palette-summary-dot answered" aria-hidden="true" />
+                                <span>{summary.answered} Answered</span>
+                            </span>
+                            <span className="palette-summary-item">
+                                <span className="palette-summary-dot marked" aria-hidden="true" />
+                                <span>{summary.marked} Marked</span>
+                            </span>
+                            <span className="palette-summary-item">
+                                <span className="palette-summary-dot not-answered" aria-hidden="true" />
+                                <span>{summary.notAnswered} Not Answered</span>
+                            </span>
+                        </div>
+                    </div>
 
                     {/* Legend */}
                     <div className="palette-legend" role="img" aria-label="Palette color legend">
@@ -557,25 +685,18 @@ export default function TestPage() {
                 </aside>
             </main>
 
-            {/* Save status indicator */}
-            {saveStatus && (
-                <div className={`save-indicator ${saveStatus}`} role="status" aria-live="polite">
-                    {saveStatus === 'saving' && 'Saving...'}
-                    {saveStatus === 'saved' && 'Saved'}
-                    {saveStatus === 'error' && saveError}
-                </div>
-            )}
-
             {/* Submit Confirmation Modal */}
             {showSubmitModal && (
                 <div className="modal-overlay" onClick={() => setShowSubmitModal(false)} role="dialog" aria-modal="true" aria-labelledby="submit-modal-title">
                     <div className="modal" onClick={e => e.stopPropagation()}>
                         <h3 id="submit-modal-title">Submit Test?</h3>
-                        <p>You have answered <strong>{answeredCount} of {totalQuestions}</strong> questions.</p>
-                        <p>Are you sure you want to submit now?</p>
+                        <p className="modal-text">You have answered <strong>{answeredCount} of {totalQuestions}</strong> questions.</p>
+                        <p className="modal-text">{markedCount} {markedCount === 1 ? 'is' : 'are'} marked for review.</p>
                         <div className="modal-actions">
-                            <button onClick={() => setShowSubmitModal(false)} className="btn-secondary">No, Continue</button>
-                            <button onClick={() => { setShowSubmitModal(false); handleSubmit(); }} className="btn-primary" disabled={submitted}>
+                            <button onClick={() => setShowSubmitModal(false)} className="btn btn-secondary">
+                                Cancel
+                            </button>
+                            <button onClick={() => { setShowSubmitModal(false); handleSubmit(); }} className="btn btn-primary" disabled={submitted}>
                                 {submitted ? 'Submitting...' : 'Yes, Submit'}
                             </button>
                         </div>
