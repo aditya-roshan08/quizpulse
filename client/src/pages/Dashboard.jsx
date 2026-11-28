@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api';
 import Navbar from '../components/Navbar';
-import { BookOpen, Clock, Award, TrendingUp, FileText, AlertCircle } from 'lucide-react';
+import { BookOpen, Clock, Award, FileText, ChevronDown, ChevronUp } from 'lucide-react';
 
 export default function Dashboard() {
     const navigate = useNavigate();
@@ -13,6 +13,7 @@ export default function Dashboard() {
     const [loading, setLoading] = useState(true);
     const [message, setMessage] = useState({ text: '', type: '' });
     const [startingTest, setStartingTest] = useState(null); // test_id being started
+    const [showAllAttempts, setShowAllAttempts] = useState(false); // toggle for attempt history
 
     // Load user, tests, and attempts on mount
     useEffect(() => {
@@ -89,8 +90,18 @@ export default function Dashboard() {
 
     if (!user) return <div className="loading"><div className="spinner" /></div>;
 
+    // Helper: pluralize "question"
+    const pluralizeQuestions = (count) => `${count} question${count !== 1 ? 's' : ''}`;
+
+    // Helper: format score without unnecessary decimals
+    const formatScore = (score) => {
+        const num = Number(score);
+        return Number.isInteger(num) ? String(num) : num.toString();
+    };
+
     // Compute stats from existing data
-    const testsAvailable = tests.length;
+    // Tests Available: only count tests with at least 1 question
+    const testsAvailable = tests.filter(t => (t.question_count || 0) > 0).length;
     const attemptsTaken = attempts.length;
     const bestScore = attempts.length > 0
         ? Math.max(...attempts.map(a => a.percentage || 0))
@@ -103,12 +114,19 @@ export default function Dashboard() {
         return 'danger';
     };
 
+    // Attempts to display: newest first, limit to 5 unless expanded
+    const sortedAttempts = [...attempts].sort((a, b) =>
+        new Date(b.end_time) - new Date(a.end_time)
+    );
+    const displayAttempts = showAllAttempts ? sortedAttempts : sortedAttempts.slice(0, 5);
+    const hiddenCount = sortedAttempts.length - displayAttempts.length;
+
     return (
         <div className="dashboard-page">
             {/* Shared Navbar */}
             <Navbar onLogout={handleLogout} />
 
-            {/* Page Header */}
+            {/* Page Header - left-aligned */}
             <header className="dashboard-header">
                 <div className="dashboard-header-inner">
                     <div className="dashboard-greeting">
@@ -183,40 +201,46 @@ export default function Dashboard() {
                         </div>
                     ) : (
                         <div className="tests-grid" role="list">
-                            {tests.map((test) => (
-                                <article key={test.test_id} className="test-card" role="listitem">
-                                    <div className="test-card-header">
-                                        <h3 className="test-card-title">{test.title}</h3>
-                                        <span className="badge badge-primary test-card-subject">{test.subject}</span>
-                                    </div>
-                                    <div className="test-card-body">
-                                        <div className="test-card-meta">
-                                            <span className="test-card-meta-item">
-                                                <Clock className="test-card-meta-icon" aria-hidden="true" />
-                                                <span>{test.duration_min} min</span>
-                                            </span>
-                                            <span className="test-card-meta-item">
-                                                <FileText className="test-card-meta-icon" aria-hidden="true" />
-                                                <span>{test.question_count || 0} questions</span>
-                                            </span>
+                            {tests.map((test) => {
+                                const qCount = test.question_count || 0;
+                                const hasQuestions = qCount > 0;
+                                return (
+                                    <article key={test.test_id} className="test-card" role="listitem">
+                                        <div className="test-card-header">
+                                            <h3 className="test-card-title">{test.title}</h3>
+                                            <span className="badge badge-primary test-card-subject">{test.subject}</span>
                                         </div>
-                                    </div>
-                                    <div className="test-card-footer">
-                                        <button
-                                            onClick={() => handleStartTest(test.test_id, test.question_count || 0)}
-                                            disabled={startingTest === test.test_id || (test.question_count || 0) === 0}
-                                            className="btn btn-primary"
-                                        >
-                                            {startingTest === test.test_id ? 'Starting...' : 'Start Test'}
-                                        </button>
-                                        {(test.question_count || 0) === 0 && (
-                                            <button className="btn btn-secondary" disabled>
-                                                No questions
-                                            </button>
-                                        )}
-                                    </div>
-                                </article>
-                            ))}
+                                        <div className="test-card-body">
+                                            <div className="test-card-meta">
+                                                <span className="test-card-meta-item">
+                                                    <Clock className="test-card-meta-icon" aria-hidden="true" />
+                                                    <span>{test.duration_min} min</span>
+                                                </span>
+                                                <span className="test-card-meta-item">
+                                                    <FileText className="test-card-meta-icon" aria-hidden="true" />
+                                                    <span>{pluralizeQuestions(qCount)}</span>
+                                                </span>
+                                            </div>
+                                        </div>
+                                        <div className="test-card-footer">
+                                            {hasQuestions ? (
+                                                <button
+                                                    onClick={() => handleStartTest(test.test_id, qCount)}
+                                                    disabled={startingTest === test.test_id}
+                                                    className="btn btn-primary"
+                                                >
+                                                    {startingTest === test.test_id ? 'Starting...' : 'Start Test'}
+                                                </button>
+                                            ) : (
+                                                // Single disabled button for 0 questions
+                                                <button className="btn btn-secondary" disabled>
+                                                    No questions yet
+                                                </button>
+                                            )}
+                                        </div>
+                                    </article>
+                                );
+                            })}
                         </div>
                     )}
                 </section>
@@ -237,51 +261,77 @@ export default function Dashboard() {
                             <p className="section-empty-text">Take a test above to see your attempt history here.</p>
                         </div>
                     ) : (
-                        <div className="attempts-table-container">
-                            <table className="attempts-table" role="table">
-                                <thead>
-                                    <tr>
-                                        <th scope="col">Test</th>
-                                        <th scope="col">Subject</th>
-                                        <th scope="col">Score</th>
-                                        <th scope="col">Percentage</th>
-                                        <th scope="col">Date</th>
-                                        <th scope="col">Action</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {attempts.map((attempt) => (
-                                        <tr key={attempt.attempt_id}>
-                                            <td>
-                                                <div className="attempt-test-title">{attempt.test_title}</div>
-                                            </td>
-                                            <td>
-                                                <span className="attempt-subject">{attempt.subject}</span>
-                                            </td>
-                                            <td>
-                                                <span className="attempt-score">{attempt.score} / {attempt.total_marks}</span>
-                                            </td>
-                                            <td>
-                                                <span className={`percentage-badge ${getPercentageBadgeClass(attempt.percentage)}`}>
-                                                    {attempt.percentage}%
-                                                </span>
-                                            </td>
-                                            <td>
-                                                <span className="attempt-date">{new Date(attempt.end_time).toLocaleDateString()}</span>
-                                            </td>
-                                            <td className="attempt-actions">
-                                                <button
-                                                    onClick={() => handleViewResult(attempt.attempt_id)}
-                                                    className="btn btn-secondary btn-sm"
-                                                >
-                                                    View
-                                                </button>
-                                            </td>
+                        <>
+                            <div className="attempts-table-container">
+                                <table className="attempts-table" role="table">
+                                    <thead>
+                                        <tr>
+                                            <th scope="col">Test</th>
+                                            <th scope="col">Subject</th>
+                                            <th scope="col">Score</th>
+                                            <th scope="col">Percentage</th>
+                                            <th scope="col">Date</th>
+                                            <th scope="col">Action</th>
                                         </tr>
-                                    ))}
-                                </tbody>
-                            </table>
-                        </div>
+                                    </thead>
+                                    <tbody>
+                                        {displayAttempts.map((attempt) => (
+                                            <tr key={attempt.attempt_id}>
+                                                <td>
+                                                    <div className="attempt-test-title">{attempt.test_title}</div>
+                                                </td>
+                                                <td>
+                                                    <span className="attempt-subject">{attempt.subject}</span>
+                                                </td>
+                                                <td>
+                                                    <span className="attempt-score">
+                                                        {formatScore(attempt.score)} / {formatScore(attempt.total_marks)}
+                                                    </span>
+                                                </td>
+                                                <td>
+                                                    <span className={`percentage-badge ${getPercentageBadgeClass(attempt.percentage)}`}>
+                                                        {attempt.percentage}%
+                                                    </span>
+                                                </td>
+                                                <td>
+                                                    <span className="attempt-date">{new Date(attempt.end_time).toLocaleDateString()}</span>
+                                                </td>
+                                                <td className="attempt-actions">
+                                                    <button
+                                                        onClick={() => handleViewResult(attempt.attempt_id)}
+                                                        className="btn btn-secondary btn-sm"
+                                                    >
+                                                        View
+                                                    </button>
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                            {/* Show all / Show less toggle */}
+                            {sortedAttempts.length > 5 && (
+                                <div className="attempts-toggle" style={{ textAlign: 'center', marginTop: '12px' }}>
+                                    <button
+                                        onClick={() => setShowAllAttempts(!showAllAttempts)}
+                                        className="btn btn-secondary btn-sm"
+                                        aria-expanded={showAllAttempts}
+                                    >
+                                        {showAllAttempts ? (
+                                            <>
+                                                <ChevronUp className="icon-sm mr-2" aria-hidden="true" />
+                                                Show less
+                                            </>
+                                        ) : (
+                                            <>
+                                                Show all ({sortedAttempts.length})
+                                                <ChevronDown className="icon-sm ml-2" aria-hidden="true" />
+                                            </>
+                                        )}
+                                    </button>
+                                </div>
+                            )}
+                        </>
                     )}
                 </section>
             </main>
