@@ -164,12 +164,10 @@ export default function ResultPage() {
                         <div className="card-body">
                             {/* Header: Title + Subject Badge (only if subject exists) */}
                             <div className="result-header">
-                                <div>
-                                    <h1 id="result-title" className="result-title">{result.test_title}</h1>
-                                    {result.subject && (
-                                        <span className="badge badge-primary result-subject">{result.subject}</span>
-                                    )}
-                                </div>
+                                <h1 id="result-title" className="result-title">{result.test_title}</h1>
+                                {result.subject && (
+                                    <span className="badge badge-primary result-subject">{result.subject}</span>
+                                )}
                             </div>
 
                             {/* Percentage Ring + Stats Row */}
@@ -177,26 +175,26 @@ export default function ResultPage() {
                                 {/* Large Percentage Ring */}
                                 <div className="result-percentage-ring" role="img" aria-label={`${percentage}% score`}>
                                     <div className="ring-wrapper">
-                                        <svg className="ring-svg" viewBox="0 0 160 160" role="presentation">
+                                        <svg className="ring-svg" viewBox="0 0 180 180" role="presentation">
                                             {/* Background circle */}
                                             <circle
-                                                cx="80"
-                                                cy="80"
-                                                r="68"
+                                                cx="90"
+                                                cy="90"
+                                                r="76"
                                                 fill="none"
                                                 stroke="var(--color-border)"
                                                 strokeWidth="12"
                                             />
                                             {/* Progress circle */}
                                             <circle
-                                                cx="80"
-                                                cy="80"
-                                                r="68"
+                                                cx="90"
+                                                cy="90"
+                                                r="76"
                                                 fill="none"
                                                 stroke={`var(--color-${percentageColor})`}
                                                 strokeWidth="12"
-                                                strokeDasharray={427.3} // 2 * PI * 68
-                                                strokeDashoffset={427.3 - (427.3 * percentage / 100)}
+                                                strokeDasharray={477.5} // 2 * PI * 76
+                                                strokeDashoffset={477.5 - (477.5 * percentage / 100)}
                                                 strokeLinecap="round"
                                                 className="ring-progress"
                                             />
