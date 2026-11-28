@@ -2910,6 +2910,7 @@ select.input:focus {
   .modal-actions .btn {
     width: 100%;
   }
+}
 
 /* ============================
    Result Page (Redesigned)
@@ -2920,7 +2921,7 @@ select.input:focus {
 }
 
 .result-main {
-  padding: var(--space-6) 0 var(--space-12); /* Extra bottom padding for sticky footer */
+  padding: var(--space-6) 0 var(--space-10); /* Bottom padding for footer in normal flow */
 }
 
 /* Loading / Error Cards */
@@ -2984,12 +2985,19 @@ select.input:focus {
   align-items: start;
 }
 
-/* Large Percentage Ring */
+/* Large Percentage Ring - fixed 160px in base rule */
 .result-percentage-ring {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
+}
+
+.ring-wrapper {
+  position: relative;
+  width: 160px;
+  height: 160px;
+  flex-shrink: 0; /* Prevent shrinking */
 }
 
 .ring-svg {
@@ -3002,16 +3010,20 @@ select.input:focus {
   transition: stroke-dashoffset 0.8s ease-out;
 }
 
-.ring-content {
+.ring-inner-content {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
   display: flex;
   flex-direction: column;
   align-items: center;
-  margin-top: var(--space-4);
-  text-align: center;
+  justify-content: center;
+  pointer-events: none;
 }
 
 .ring-percentage {
-  font-size: 36px;
+  font-size: 42px;
   font-weight: 700;
   line-height: 1;
   font-family: var(--font-mono);
@@ -3022,10 +3034,11 @@ select.input:focus {
 .ring-percentage.danger { color: var(--color-danger); }
 
 .ring-message {
-  margin: var(--space-2) 0 0;
+  margin: var(--space-3) 0 0;
   font-size: 15px;
   font-weight: 500;
   color: var(--color-text-muted);
+  text-align: center;
 }
 
 /* 4 Small Stat Cards */
@@ -3360,14 +3373,11 @@ select.input:focus {
   color: var(--color-text-muted);
 }
 
-/* Sticky Footer */
+/* Footer - normal flow (not sticky) with spacing to prevent overlap */
 .result-footer {
-  position: sticky;
-  bottom: 0;
-  z-index: 50;
-  background: linear-gradient(to top, var(--color-surface), transparent);
-  padding: var(--space-4) 0;
-  margin-top: var(--space-8);
+  margin-top: var(--space-10);
+  padding-top: var(--space-6);
+  border-top: 1px solid var(--color-border);
 }
 
 .result-footer-inner {
@@ -3395,17 +3405,16 @@ select.input:focus {
     flex-direction: row;
     justify-content: center;
     text-align: left;
+    gap: var(--space-4);
+  }
+
+  .ring-wrapper {
+    flex-shrink: 0;
   }
 
   .ring-svg {
     width: 120px;
     height: 120px;
-  }
-
-  .ring-content {
-    margin-top: 0;
-    margin-left: var(--space-4);
-    text-align: left;
   }
 
   .review-header-row {
@@ -3462,5 +3471,9 @@ select.input:focus {
     width: 100%;
     justify-content: center;
   }
-}
+
+  .result-percentage-ring {
+    flex-direction: column;
+    text-align: center;
+  }
 }
