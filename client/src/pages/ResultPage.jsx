@@ -1,7 +1,9 @@
-// Result Page: Shows test result after submission
+// Result Page: Shows test result after submission with review
 import { useEffect, useState } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useParams, useNavigate } from 'react-router-dom';
 import api from '../api';
+import Navbar from '../components/Navbar';
+import { Check, X, Circle, ArrowLeft, RotateCcw, Filter } from 'lucide-react';
 
 export default function ResultPage() {
     const { attemptId } = useParams();
@@ -10,12 +12,14 @@ export default function ResultPage() {
     const [result, setResult] = useState(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
+    const [activeFilter, setActiveFilter] = useState('all'); // 'all' | 'correct' | 'wrong' | 'skipped'
 
+    // Fetch result with retry logic (preserved from original)
     useEffect(() => {
         let cancelled = false;
         let retries = 0;
         const maxRetries = 3;
-        const retryDelay = 1000; // 1 second
+        const retryDelay = 1000;
 
         const fetchResult = async () => {
             try {
@@ -34,7 +38,6 @@ export default function ResultPage() {
                     return;
                 }
 
-                // Handle other errors after retries exhausted
                 if (err.response?.status === 404) {
                     setError('Attempt not found');
                 } else if (err.response?.status === 403) {
@@ -49,7 +52,6 @@ export default function ResultPage() {
         };
 
         fetchResult();
-
         return () => { cancelled = true; };
     }, [attemptId]);
 
@@ -59,139 +61,347 @@ export default function ResultPage() {
         navigate('/login');
     };
 
-    if (loading) return <div className="loading">Loading result...</div>;
-    if (error) return (
-        <div className="dashboard-container">
-            <div className="dashboard-card">
-                <div className="message error">{error}</div>
-                <button onClick={() => navigate('/dashboard')} className="btn-secondary">Back to Dashboard</button>
+    const handleRetake = () => {
+        navigate('/dashboard');
+    };
+
+    const handleBackToDashboard = () => {
+        navigate('/dashboard');
+    };
+
+    // Loading state
+    if (loading) {
+        return (
+            <div className="result-page">
+                <Navbar onLogout={handleLogout} />
+                <div className="container">
+                    <div className="result-loading-card">
+                        <div className="spinner" />
+                        <p>Loading result...</p>
+                    </div>
+                </div>
             </div>
-        </div>
-    );
-    if (!result) return <div className="loading">No result data</div>;
+        );
+    }
+
+    // Error state
+    if (error || !result) {
+        return (
+            <div className="result-page">
+                <Navbar onLogout={handleLogout} />
+                <div className="container">
+                    <div className="result-error-card">
+                        <div className="alert alert-error" role="alert">
+                            {error || 'No result data'}
+                        </div>
+                        <button onClick={handleBackToDashboard} className="btn btn-primary">
+                            Back to Dashboard
+                        </button>
+                    </div>
+                </div>
+            </div>
+        );
+    }
 
     // Calculate percentage
     const percentage = result.total_marks > 0
         ? Math.round((result.score / result.total_marks) * 100)
         : 0;
 
-    // Determine result color for progress bar (green >= 60, orange 40-59, red < 40)
-    let progressColor = 'red';
-    if (percentage >= 60) progressColor = 'green';
-    else if (percentage >= 40) progressColor = 'orange';
-
-    // Badge color for each question
-    const getBadgeColor = (isCorrect, selected) => {
-        if (selected === null || selected === undefined) return 'grey';
-        return isCorrect ? 'green' : 'red';
+    // Determine color class for percentage
+    const getPercentageColor = (pct) => {
+        if (pct >= 60) return 'success';
+        if (pct >= 40) return 'warning';
+        return 'danger';
     };
 
-    const getBadgeText = (isCorrect, selected) => {
-        if (selected === null || selected === undefined) return 'Skipped';
-        return isCorrect ? 'Correct' : 'Wrong';
+    const percentageColor = getPercentageColor(percentage);
+
+    // Message based on percentage
+    const getMessage = (pct) => {
+        if (pct >= 60) return 'Great job!';
+        if (pct >= 40) return 'Good effort, keep practicing';
+        return 'Needs more practice';
+    };
+
+    // Filter counts
+    const correctCount = result.review?.filter(q => q.is_correct).length || 0;
+    const wrongCount = result.review?.filter(q => q.selected_option !== null && !q.is_correct).length || 0;
+    const skippedCount = result.review?.filter(q => q.selected_option === null).length || 0;
+
+    // Filter questions based on active filter
+    const filteredQuestions = result.review?.filter(q => {
+        if (activeFilter === 'all') return true;
+        if (activeFilter === 'correct') return q.is_correct;
+        if (activeFilter === 'wrong') return q.selected_option !== null && !q.is_correct;
+        if (activeFilter === 'skipped') return q.selected_option === null;
+        return true;
+    }) || [];
+
+    // Get status badge class and text for a question
+    const getQuestionStatus = (q) => {
+        if (q.selected_option === null) return { class: 'badge-neutral', text: 'Skipped' };
+        return q.is_correct
+            ? { class: 'badge-success', text: 'Correct' }
+            : { class: 'badge-danger', text: 'Wrong' };
+    };
+
+    // Format score without decimals
+    const formatScore = (score) => {
+        const num = Number(score);
+        return Number.isInteger(num) ? String(num) : num.toString();
     };
 
     return (
-        <div className="dashboard-container">
-            <div className="dashboard-card result-page">
-                {/* Header */}
-                <div className="dashboard-header">
-                    <div>
-                        <h2>{result.test_title}</h2>
-                    </div>
-                    <button onClick={handleLogout} className="btn-secondary">Logout</button>
-                </div>
+        <div className="result-page">
+            {/* Shared Navbar */}
+            <Navbar onLogout={handleLogout} />
 
-                {/* Score Card with Progress Bar */}
-                <div className="result-score-card">
-                    <div className="score-circle">
-                        <span className="score-value">{result.score}</span>
-                        <span className="score-total">/ {result.total_marks}</span>
-                    </div>
-                    <div className={`score-percentage ${progressColor}`}>
-                        {percentage}%
-                    </div>
-                    <p className="score-label">Your Score</p>
+            <main className="result-main">
+                <div className="container">
+                    {/* Summary Card */}
+                    <section className="result-summary card" aria-labelledby="result-title">
+                        <div className="card-body">
+                            {/* Header: Title + Subject Badge */}
+                            <div className="result-header">
+                                <div>
+                                    <h1 id="result-title" className="result-title">{result.test_title}</h1>
+                                    <span className="badge badge-primary result-subject">{result.subject}</span>
+                                </div>
+                            </div>
 
-                    {/* Progress Bar */}
-                    <div className="progress-bar-container">
-                        <div
-                            className="progress-bar"
-                            style={{ width: `${percentage}%`, backgroundColor: progressColor === 'green' ? '#27ae60' : progressColor === 'orange' ? '#f39c12' : '#e74c3c' }}
-                        ></div>
-                    </div>
-                </div>
-
-                {/* Breakdown */}
-                <div className="result-breakdown">
-                    <div className="breakdown-item correct">
-                        <span className="breakdown-label">Correct</span>
-                        <span className="breakdown-value">{result.correct}</span>
-                    </div>
-                    <div className="breakdown-item wrong">
-                        <span className="breakdown-label">Wrong</span>
-                        <span className="breakdown-value">{result.wrong}</span>
-                    </div>
-                    <div className="breakdown-item unanswered">
-                        <span className="breakdown-label">Unanswered</span>
-                        <span className="breakdown-value">{result.unanswered}</span>
-                    </div>
-                </div>
-
-                {/* Time info */}
-                <div className="result-time">
-                    <p><strong>Started:</strong> {new Date(result.start_time).toLocaleString()}</p>
-                    <p><strong>Submitted:</strong> {new Date(result.end_time).toLocaleString()}</p>
-                    <p><strong>Duration:</strong> {result.duration_min} minutes</p>
-                </div>
-
-                {/* Review Section */}
-                {result.review && result.review.length > 0 && (
-                    <section className="review-section">
-                        <h3>Review Answers</h3>
-                        {result.review.map((q, index) => {
-                            const badgeColor = getBadgeColor(q.is_correct, q.selected_option);
-                            const badgeText = getBadgeText(q.is_correct, q.selected_option);
-                            const selectedLetter = q.selected_option; // 'A', 'B', 'C', 'D' or null
-                            return (
-                                <div key={index} className="review-card">
-                                    <div className="review-header">
-                                        <span className="review-number">Question {index + 1}</span>
-                                        <span className={`review-badge ${badgeColor}`}>{badgeText}</span>
+                            {/* Percentage Ring + Stats Row */}
+                            <div className="result-stats-row">
+                                {/* Large Percentage Ring */}
+                                <div className="result-percentage-ring" role="img" aria-label={`${percentage}% score`}>
+                                    <svg className="ring-svg" viewBox="0 0 120 120" role="presentation">
+                                        {/* Background circle */}
+                                        <circle
+                                            cx="60"
+                                            cy="60"
+                                            r="54"
+                                            fill="none"
+                                            stroke="var(--color-border)"
+                                            strokeWidth="10"
+                                        />
+                                        {/* Progress circle */}
+                                        <circle
+                                            cx="60"
+                                            cy="60"
+                                            r="54"
+                                            fill="none"
+                                            stroke={`var(--color-${percentageColor})`}
+                                            strokeWidth="10"
+                                            strokeDasharray={339.3} // 2 * PI * 54
+                                            strokeDashoffset={339.3 - (339.3 * percentage / 100)}
+                                            strokeLinecap="round"
+                                            className="ring-progress"
+                                        />
+                                    </svg>
+                                    <div className="ring-content">
+                                        <span className={`ring-percentage ${percentageColor}`}>{percentage}%</span>
+                                        <p className="ring-message">{getMessage(percentage)}</p>
                                     </div>
-                                    <p className="review-question">{q.question_text}</p>
-                                    <div className="review-options">
-                                        {['A', 'B', 'C', 'D'].map((opt) => {
-                                            const isCorrect = opt === q.correct_option;
-                                            const isSelected = opt === selectedLetter;
-                                            let optClass = 'review-option';
-                                            if (isCorrect) optClass += ' correct';
-                                            else if (isSelected) optClass += ' wrong';
-                                            else if (!isSelected && selectedLetter === null) optClass += ' not-answered';
+                                </div>
+
+                                {/* 4 Small Stat Cards */}
+                                <div className="result-stat-cards" role="list">
+                                    <article className="result-stat-card" role="listitem">
+                                        <div className="result-stat-icon primary">
+                                            <Circle className="icon-md" aria-hidden="true" />
+                                        </div>
+                                        <div className="result-stat-content">
+                                            <div className="result-stat-value">{formatScore(result.score)} / {formatScore(result.total_marks)}</div>
+                                            <div className="result-stat-label">Score</div>
+                                        </div>
+                                    </article>
+                                    <article className="result-stat-card" role="listitem">
+                                        <div className="result-stat-icon success">
+                                            <Check className="icon-md" aria-hidden="true" />
+                                        </div>
+                                        <div className="result-stat-content">
+                                            <div className="result-stat-value success">{result.correct}</div>
+                                            <div className="result-stat-label">Correct</div>
+                                        </div>
+                                    </article>
+                                    <article className="result-stat-card" role="listitem">
+                                        <div className="result-stat-icon danger">
+                                            <X className="icon-md" aria-hidden="true" />
+                                        </div>
+                                        <div className="result-stat-content">
+                                            <div className="result-stat-value danger">{result.wrong}</div>
+                                            <div className="result-stat-label">Wrong</div>
+                                        </div>
+                                    </article>
+                                    <article className="result-stat-card" role="listitem">
+                                        <div className="result-stat-icon neutral">
+                                            <Circle className="icon-md" aria-hidden="true" />
+                                        </div>
+                                        <div className="result-stat-content">
+                                            <div className="result-stat-value neutral">{result.unanswered}</div>
+                                            <div className="result-stat-label">Unanswered</div>
+                                        </div>
+                                    </article>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+
+                    {/* Review Section */}
+                    {result.review && result.review.length > 0 && (
+                        <section className="result-review card" aria-labelledby="review-heading">
+                            <div className="card-header">
+                                <div className="review-header-row">
+                                    <h2 id="review-heading" className="review-title">Answer Review</h2>
+                                    {/* Filter Tabs */}
+                                    <div className="review-filter" role="tablist" aria-label="Filter questions">
+                                        <button
+                                            role="tab"
+                                            aria-selected={activeFilter === 'all'}
+                                            onClick={() => setActiveFilter('all')}
+                                            className={`review-filter-btn ${activeFilter === 'all' ? 'active' : ''}`}
+                                        >
+                                            <Filter className="icon-sm mr-1" aria-hidden="true" />
+                                            All ({result.review.length})
+                                        </button>
+                                        <button
+                                            role="tab"
+                                            aria-selected={activeFilter === 'correct'}
+                                            onClick={() => setActiveFilter('correct')}
+                                            className={`review-filter-btn ${activeFilter === 'correct' ? 'active' : ''}`}
+                                        >
+                                            <Check className="icon-sm mr-1" aria-hidden="true" />
+                                            Correct ({correctCount})
+                                        </button>
+                                        <button
+                                            role="tab"
+                                            aria-selected={activeFilter === 'wrong'}
+                                            onClick={() => setActiveFilter('wrong')}
+                                            className={`review-filter-btn ${activeFilter === 'wrong' ? 'active' : ''}`}
+                                        >
+                                            <X className="icon-sm mr-1" aria-hidden="true" />
+                                            Wrong ({wrongCount})
+                                        </button>
+                                        <button
+                                            role="tab"
+                                            aria-selected={activeFilter === 'skipped'}
+                                            onClick={() => setActiveFilter('skipped')}
+                                            className={`review-filter-btn ${activeFilter === 'skipped' ? 'active' : ''}`}
+                                        >
+                                            <Circle className="icon-sm mr-1" aria-hidden="true" />
+                                            Skipped ({skippedCount})
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div className="card-body">
+                                {filteredQuestions.length === 0 ? (
+                                    <div className="review-empty">
+                                        <p className="text-muted">No questions match this filter.</p>
+                                    </div>
+                                ) : (
+                                    <div className="review-cards">
+                                        {result.review.map((q, index) => {
+                                            // Skip if doesn't match filter
+                                            if (activeFilter === 'correct' && !q.is_correct) return null;
+                                            if (activeFilter === 'wrong' && (q.selected_option === null || q.is_correct)) return null;
+                                            if (activeFilter === 'skipped' && q.selected_option !== null) return null;
+
+                                            const status = getQuestionStatus(q);
+                                            const selectedLetter = q.selected_option;
+                                            const correctLetter = q.correct_option;
+
                                             return (
-                                                <div key={opt} className={optClass}>
-                                                    <span className="opt-letter">{opt}.</span>
-                                                    <span className="opt-text">{q[`opt_${opt.toLowerCase()}`]}</span>
-                                                    {isCorrect && <span className="correct-indicator">✓</span>}
-                                                    {isSelected && !isCorrect && <span className="wrong-indicator">✗</span>}
-                                                </div>
+                                                <article key={index} className="review-card">
+                                                    {/* Question Header */}
+                                                    <div className="review-card-header">
+                                                        <div className="review-card-title-row">
+                                                            <span className="review-question-number">Question {index + 1}</span>
+                                                            <span className={`badge ${status.class}`}>{status.text}</span>
+                                                            <span className="badge badge-neutral review-marks">{q.marks} mark{q.marks > 1 ? 's' : ''}</span>
+                                                        </div>
+                                                    </div>
+
+                                                    {/* Question Text */}
+                                                    <p className="review-question-text">{q.question_text}</p>
+
+                                                    {/* Options */}
+                                                    <div className="review-options-grid">
+                                                        {['A', 'B', 'C', 'D'].map((opt) => {
+                                                            const isCorrect = opt === correctLetter;
+                                                            const isSelected = opt === selectedLetter;
+                                                            const isSkipped = selectedLetter === null;
+
+                                                            // Determine option variant
+                                                            let variant = 'neutral'; // 'correct' | 'wrong' | 'your-correct' | 'neutral'
+                                                            let label = null;
+
+                                                            if (isCorrect && isSelected) {
+                                                                variant = 'your-correct';
+                                                                label = 'Your answer';
+                                                            } else if (isCorrect) {
+                                                                variant = 'correct';
+                                                                label = 'Correct answer';
+                                                            } else if (isSelected) {
+                                                                variant = 'wrong';
+                                                                label = 'Your answer';
+                                                            }
+
+                                                            return (
+                                                                <div
+                                                                    key={opt}
+                                                                    className={`review-option ${variant}`}
+                                                                    role="listitem"
+                                                                >
+                                                                    <span className="review-option-letter">{opt}</span>
+                                                                    <span className="review-option-text">{q[`opt_${opt.toLowerCase()}`]}</span>
+                                                                    {isCorrect && (
+                                                                        <Check className="review-option-check" aria-hidden="true" />
+                                                                    )}
+                                                                    {isSelected && !isCorrect && (
+                                                                        <X className="review-option-cross" aria-hidden="true" />
+                                                                    )}
+                                                                    {label && <span className="review-option-label">{label}</span>}
+                                                                </div>
+                                                            );
+                                                        })}
+                                                    </div>
+
+                                                    {/* Skipped note */}
+                                                    {isSkipped && (
+                                                        <p className="review-skipped-note">You did not answer this question</p>
+                                                    )}
+                                                </article>
                                             );
                                         })}
                                     </div>
-                                    {selectedLetter === null && (
-                                        <p className="not-answered-text">Not answered</p>
-                                    )}
-                                </div>
-                            );
-                        })}
-                    </section>
-                )}
+                                )}
+                            </div>
+                        </section>
+                    )}
 
-                {/* Back button */}
-                <Link to="/dashboard" className="btn-primary" style={{ marginTop: '24px', display: 'inline-block' }}>
-                    Back to Dashboard
-                </Link>
-            </div>
+                    {/* Sticky Footer */}
+                    <footer className="result-footer">
+                        <div className="result-footer-inner">
+                            <button
+                                onClick={handleRetake}
+                                className="btn btn-secondary"
+                            >
+                                <RotateCcw className="icon-sm mr-2" aria-hidden="true" />
+                                Retake Test
+                            </button>
+                            <button
+                                onClick={handleBackToDashboard}
+                                className="btn btn-primary"
+                            >
+                                <ArrowLeft className="icon-sm mr-2" aria-hidden="true" />
+                                Back to Dashboard
+                            </button>
+                        </div>
+                    </footer>
+                </div>
+            </main>
         </div>
     );
 }
