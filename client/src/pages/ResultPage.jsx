@@ -302,78 +302,94 @@ export default function ResultPage() {
                                     </div>
                                 ) : (
                                     <div className="review-cards">
-                                        {result.review.map((q, index) => {
-                                            // Skip if doesn't match filter
-                                            if (activeFilter === 'correct' && !q.is_correct) return null;
-                                            if (activeFilter === 'wrong' && (q.selected_option === null || q.is_correct)) return null;
-                                            if (activeFilter === 'skipped' && q.selected_option !== null) return null;
+                                        {/* Error boundary fallback for individual cards */}
+                                        {filteredQuestions.map((q, displayIndex) => {
+                                            // Find original index for display
+                                            const originalIndex = result.review.findIndex(r => r === q);
+                                            const displayNumber = originalIndex >= 0 ? originalIndex + 1 : displayIndex + 1;
+
+                                            // Define status variables BEFORE use (case-insensitive comparison)
+                                            const selectedLetter = q.selected_option?.toUpperCase?.() ?? null;
+                                            const correctLetter = q.correct_option?.toUpperCase?.() ?? null;
+                                            const isSkipped = selectedLetter === null;
+                                            const isCorrect = q.is_correct === true || q.is_correct === 1;
+                                            const isWrong = !isSkipped && !isCorrect;
 
                                             const status = getQuestionStatus(q);
-                                            const selectedLetter = q.selected_option;
-                                            const correctLetter = q.correct_option;
 
-                                            return (
-                                                <article key={index} className="review-card">
-                                                    {/* Question Header */}
-                                                    <div className="review-card-header">
-                                                        <div className="review-card-title-row">
-                                                            <span className="review-question-number">Question {index + 1}</span>
-                                                            <span className={`badge ${status.class}`}>{status.text}</span>
-                                                            <span className="badge badge-neutral review-marks">{q.marks} mark{q.marks > 1 ? 's' : ''}</span>
+                                            try {
+                                                return (
+                                                    <article key={originalIndex >= 0 ? originalIndex : displayIndex} className="review-card">
+                                                        {/* Question Header */}
+                                                        <div className="review-card-header">
+                                                            <div className="review-card-title-row">
+                                                                <span className="review-question-number">Question {displayNumber}</span>
+                                                                <span className={`badge ${status.class}`}>{status.text}</span>
+                                                                <span className="badge badge-neutral review-marks">{q.marks} mark{q.marks > 1 ? 's' : ''}</span>
+                                                            </div>
                                                         </div>
-                                                    </div>
 
-                                                    {/* Question Text */}
-                                                    <p className="review-question-text">{q.question_text}</p>
+                                                        {/* Question Text */}
+                                                        <p className="review-question-text">{q.question_text}</p>
 
-                                                    {/* Options */}
-                                                    <div className="review-options-grid">
-                                                        {['A', 'B', 'C', 'D'].map((opt) => {
-                                                            const isCorrect = opt === correctLetter;
-                                                            const isSelected = opt === selectedLetter;
-                                                            const isSkipped = selectedLetter === null;
+                                                        {/* Options */}
+                                                        <div className="review-options-grid">
+                                                            {['A', 'B', 'C', 'D'].map((opt) => {
+                                                                const optUpper = opt.toUpperCase();
+                                                                const isCorrectOpt = optUpper === correctLetter;
+                                                                const isSelected = optUpper === selectedLetter;
 
-                                                            // Determine option variant
-                                                            let variant = 'neutral'; // 'correct' | 'wrong' | 'your-correct' | 'neutral'
-                                                            let label = null;
+                                                                // Determine option variant
+                                                                let variant = 'neutral'; // 'correct' | 'wrong' | 'your-correct' | 'neutral'
+                                                                let label = null;
 
-                                                            if (isCorrect && isSelected) {
-                                                                variant = 'your-correct';
-                                                                label = 'Your answer';
-                                                            } else if (isCorrect) {
-                                                                variant = 'correct';
-                                                                label = 'Correct answer';
-                                                            } else if (isSelected) {
-                                                                variant = 'wrong';
-                                                                label = 'Your answer';
-                                                            }
+                                                                if (isCorrectOpt && isSelected) {
+                                                                    variant = 'your-correct';
+                                                                    label = 'Your answer';
+                                                                } else if (isCorrectOpt) {
+                                                                    variant = 'correct';
+                                                                    label = 'Correct answer';
+                                                                } else if (isSelected) {
+                                                                    variant = 'wrong';
+                                                                    label = 'Your answer';
+                                                                }
 
-                                                            return (
-                                                                <div
-                                                                    key={opt}
-                                                                    className={`review-option ${variant}`}
-                                                                    role="listitem"
-                                                                >
-                                                                    <span className="review-option-letter">{opt}</span>
-                                                                    <span className="review-option-text">{q[`opt_${opt.toLowerCase()}`]}</span>
-                                                                    {isCorrect && (
-                                                                        <Check className="review-option-check" aria-hidden="true" />
-                                                                    )}
-                                                                    {isSelected && !isCorrect && (
-                                                                        <X className="review-option-cross" aria-hidden="true" />
-                                                                    )}
-                                                                    {label && <span className="review-option-label">{label}</span>}
-                                                                </div>
-                                                            );
-                                                        })}
-                                                    </div>
+                                                                return (
+                                                                    <div
+                                                                        key={opt}
+                                                                        className={`review-option ${variant}`}
+                                                                        role="listitem"
+                                                                    >
+                                                                        <span className="review-option-letter">{opt}</span>
+                                                                        <span className="review-option-text">{q[`opt_${opt.toLowerCase()}`]}</span>
+                                                                        {isCorrectOpt && (
+                                                                            <Check className="review-option-check" aria-hidden="true" />
+                                                                        )}
+                                                                        {isSelected && !isCorrectOpt && (
+                                                                            <X className="review-option-cross" aria-hidden="true" />
+                                                                        )}
+                                                                        {label && <span className="review-option-label">{label}</span>}
+                                                                    </div>
+                                                                );
+                                                            })}
+                                                        </div>
 
-                                                    {/* Skipped note */}
-                                                    {isSkipped && (
-                                                        <p className="review-skipped-note">You did not answer this question</p>
-                                                    )}
-                                                </article>
-                                            );
+                                                        {/* Skipped note */}
+                                                        {isSkipped && (
+                                                            <p className="review-skipped-note">You did not answer this question</p>
+                                                        )}
+                                                    </article>
+                                                );
+                                            } catch (err) {
+                                                console.error('Error rendering review card:', err);
+                                                return (
+                                                    <article key={`error-${displayIndex}`} className="review-card">
+                                                        <div className="alert alert-error" role="alert">
+                                                            Could not display this question's review.
+                                                        </div>
+                                                    </article>
+                                                );
+                                            }
                                         })}
                                     </div>
                                 )}
