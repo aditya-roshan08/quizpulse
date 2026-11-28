@@ -8,7 +8,7 @@ import AdminDashboard from './pages/AdminDashboard';
 import ManageQuestions from './pages/ManageQuestions';
 import TestPage from './pages/TestPage';
 import ResultPage from './pages/ResultPage';
-import './App.css';
+// Styles imported in main.jsx (theme.css)
 
 function App() {
     return (

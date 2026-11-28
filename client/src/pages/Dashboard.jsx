@@ -2,6 +2,8 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api';
+import Navbar from '../components/Navbar';
+import { BookOpen, Clock, Award, TrendingUp, FileText, AlertCircle } from 'lucide-react';
 
 export default function Dashboard() {
     const navigate = useNavigate();
@@ -85,56 +87,192 @@ export default function Dashboard() {
         navigate('/login');
     };
 
-    if (!user) return <div className="loading">Loading...</div>;
+    if (!user) return <div className="loading"><div className="spinner" /></div>;
+
+    // Compute stats from existing data
+    const testsAvailable = tests.length;
+    const attemptsTaken = attempts.length;
+    const bestScore = attempts.length > 0
+        ? Math.max(...attempts.map(a => a.percentage || 0))
+        : 0;
+
+    // Determine percentage badge class
+    const getPercentageBadgeClass = (percentage) => {
+        if (percentage >= 60) return 'success';
+        if (percentage >= 40) return 'warning';
+        return 'danger';
+    };
 
     return (
-        <div className="dashboard-container">
-            <div className="dashboard-card">
-                {/* Header */}
-                <div className="dashboard-header">
-                    <div>
-                        <h2>Student Dashboard</h2>
-                        <p className="welcome">Welcome, <strong>{user.name}</strong>!</p>
-                    </div>
-                    <button onClick={handleLogout} className="btn-secondary">Logout</button>
-                </div>
+        <div className="dashboard-page">
+            {/* Shared Navbar */}
+            <Navbar onLogout={handleLogout} />
 
-                {message.text && <div className={`message ${message.type}`}>{message.text}</div>}
+            {/* Page Header */}
+            <header className="dashboard-header">
+                <div className="dashboard-header-inner">
+                    <div className="dashboard-greeting">
+                        <h1>Welcome back, {user.name}</h1>
+                        <p>Ready to practice? Pick a test below to get started.</p>
+                    </div>
+                </div>
+            </header>
+
+            {/* Main Content */}
+            <main className="dashboard-main">
+                {/* Toast Message */}
+                {message.text && (
+                    <div className={`alert alert-${message.type === 'error' ? 'error' : 'success'} mb-4`} role="alert">
+                        {message.text}
+                    </div>
+                )}
+
+                {/* Stat Cards Row */}
+                <section className="dashboard-section" aria-labelledby="stats-heading">
+                    <h2 id="stats-heading" className="sr-only">Statistics</h2>
+                    <div className="stat-cards">
+                        <article className="stat-card">
+                            <div className="stat-card-icon primary">
+                                <BookOpen className="icon-lg" aria-hidden="true" />
+                            </div>
+                            <div className="stat-card-content">
+                                <div className="stat-card-value">{testsAvailable}</div>
+                                <div className="stat-card-label">Tests Available</div>
+                            </div>
+                        </article>
+                        <article className="stat-card">
+                            <div className="stat-card-icon success">
+                                <FileText className="icon-lg" aria-hidden="true" />
+                            </div>
+                            <div className="stat-card-content">
+                                <div className="stat-card-value">{attemptsTaken}</div>
+                                <div className="stat-card-label">Attempts Taken</div>
+                            </div>
+                        </article>
+                        <article className="stat-card">
+                            <div className="stat-card-icon warning">
+                                <Award className="icon-lg" aria-hidden="true" />
+                            </div>
+                            <div className="stat-card-content">
+                                <div className="stat-card-value">{bestScore}%</div>
+                                <div className="stat-card-label">Best Score</div>
+                            </div>
+                        </article>
+                    </div>
+                </section>
+
+                {/* Available Tests Grid */}
+                <section className="dashboard-section" aria-labelledby="tests-heading">
+                    <div className="dashboard-section-header">
+                        <h2 id="tests-heading" className="dashboard-section-title">Available Tests</h2>
+                    </div>
+
+                    {loading ? (
+                        <div className="loading">
+                            <div className="spinner" />
+                            <span className="ml-2">Loading tests...</span>
+                        </div>
+                    ) : tests.length === 0 ? (
+                        <div className="section-empty" role="status">
+                            <svg className="section-empty-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                                <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+                                <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+                            </svg>
+                            <h3 className="section-empty-title">No tests available</h3>
+                            <p className="section-empty-text">Check back later — new tests will appear here when your teacher creates them.</p>
+                        </div>
+                    ) : (
+                        <div className="tests-grid" role="list">
+                            {tests.map((test) => (
+                                <article key={test.test_id} className="test-card" role="listitem">
+                                    <div className="test-card-header">
+                                        <h3 className="test-card-title">{test.title}</h3>
+                                        <span className="badge badge-primary test-card-subject">{test.subject}</span>
+                                    </div>
+                                    <div className="test-card-body">
+                                        <div className="test-card-meta">
+                                            <span className="test-card-meta-item">
+                                                <Clock className="test-card-meta-icon" aria-hidden="true" />
+                                                <span>{test.duration_min} min</span>
+                                            </span>
+                                            <span className="test-card-meta-item">
+                                                <FileText className="test-card-meta-icon" aria-hidden="true" />
+                                                <span>{test.question_count || 0} questions</span>
+                                            </span>
+                                        </div>
+                                    </div>
+                                    <div className="test-card-footer">
+                                        <button
+                                            onClick={() => handleStartTest(test.test_id, test.question_count || 0)}
+                                            disabled={startingTest === test.test_id || (test.question_count || 0) === 0}
+                                            className="btn btn-primary"
+                                        >
+                                            {startingTest === test.test_id ? 'Starting...' : 'Start Test'}
+                                        </button>
+                                        {(test.question_count || 0) === 0 && (
+                                            <button className="btn btn-secondary" disabled>
+                                                No questions
+                                            </button>
+                                        )}
+                                    </div>
+                                </article>
+                            ))}
+                        </div>
+                    )}
+                </section>
 
                 {/* My Attempts Table */}
-                <section className="admin-section">
-                    <h3>My Attempts</h3>
+                <section className="dashboard-section" aria-labelledby="attempts-heading">
+                    <div className="dashboard-section-header">
+                        <h2 id="attempts-heading" className="dashboard-section-title">My Attempts</h2>
+                    </div>
+
                     {attempts.length === 0 ? (
-                        <p className="empty-state">No attempts yet. Take a test to see your history here.</p>
+                        <div className="section-empty" role="status">
+                            <svg className="section-empty-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                                <circle cx="12" cy="12" r="10" />
+                                <path d="M12 6v6l4 2" />
+                            </svg>
+                            <h3 className="section-empty-title">No attempts yet</h3>
+                            <p className="section-empty-text">Take a test above to see your attempt history here.</p>
+                        </div>
                     ) : (
-                        <div className="table-wrapper">
-                            <table className="tests-table">
+                        <div className="attempts-table-container">
+                            <table className="attempts-table" role="table">
                                 <thead>
                                     <tr>
-                                        <th>Test</th>
-                                        <th>Subject</th>
-                                        <th>Score</th>
-                                        <th>Percentage</th>
-                                        <th>Date</th>
-                                        <th>Action</th>
+                                        <th scope="col">Test</th>
+                                        <th scope="col">Subject</th>
+                                        <th scope="col">Score</th>
+                                        <th scope="col">Percentage</th>
+                                        <th scope="col">Date</th>
+                                        <th scope="col">Action</th>
                                     </tr>
                                 </thead>
                                 <tbody>
                                     {attempts.map((attempt) => (
                                         <tr key={attempt.attempt_id}>
-                                            <td>{attempt.test_title}</td>
-                                            <td>{attempt.subject}</td>
-                                            <td>{attempt.score} / {attempt.total_marks}</td>
                                             <td>
-                                                <span className={`percentage-badge ${getPercentageColor(attempt.percentage)}`}>
+                                                <div className="attempt-test-title">{attempt.test_title}</div>
+                                            </td>
+                                            <td>
+                                                <span className="attempt-subject">{attempt.subject}</span>
+                                            </td>
+                                            <td>
+                                                <span className="attempt-score">{attempt.score} / {attempt.total_marks}</span>
+                                            </td>
+                                            <td>
+                                                <span className={`percentage-badge ${getPercentageBadgeClass(attempt.percentage)}`}>
                                                     {attempt.percentage}%
                                                 </span>
                                             </td>
-                                            <td>{new Date(attempt.end_time).toLocaleDateString()}</td>
-                                            <td className="actions-cell">
+                                            <td>
+                                                <span className="attempt-date">{new Date(attempt.end_time).toLocaleDateString()}</span>
+                                            </td>
+                                            <td className="attempt-actions">
                                                 <button
                                                     onClick={() => handleViewResult(attempt.attempt_id)}
-                                                    className="btn-secondary btn-sm"
+                                                    className="btn btn-secondary btn-sm"
                                                 >
                                                     View
                                                 </button>
@@ -146,57 +284,7 @@ export default function Dashboard() {
                         </div>
                     )}
                 </section>
-
-                {/* Tests Table */}
-                <section className="admin-section">
-                    <h3>Available Tests</h3>
-                    {loading ? (
-                        <p className="loading">Loading tests...</p>
-                    ) : tests.length === 0 ? (
-                        <p className="empty-state">No tests available at the moment.</p>
-                    ) : (
-                        <div className="table-wrapper">
-                            <table className="tests-table">
-                                <thead>
-                                    <tr>
-                                        <th>Title</th>
-                                        <th>Subject</th>
-                                        <th>Duration</th>
-                                        <th>Questions</th>
-                                        <th>Action</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {tests.map((test) => (
-                                        <tr key={test.test_id}>
-                                            <td>{test.title}</td>
-                                            <td>{test.subject}</td>
-                                            <td>{test.duration_min} min</td>
-                                            <td>{test.question_count || 0}</td>
-                                            <td className="actions-cell">
-                                                <button
-                                                    onClick={() => handleStartTest(test.test_id, test.question_count || 0)}
-                                                    disabled={startingTest === test.test_id || (test.question_count || 0) === 0}
-                                                    className="btn-primary"
-                                                >
-                                                    {startingTest === test.test_id ? 'Starting...' : 'Start Test'}
-                                                </button>
-                                            </td>
-                                        </tr>
-                                    ))}
-                                </tbody>
-                            </table>
-                        </div>
-                    )}
-                </section>
-            </div>
+            </main>
         </div>
     );
-}
-
-// Helper: get color class for percentage
-function getPercentageColor(percentage) {
-    if (percentage >= 60) return 'green';
-    if (percentage >= 40) return 'orange';
-    return 'red';
 }

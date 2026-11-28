@@ -57,13 +57,37 @@ export default function Register() {
     };
 
     return (
-        <div className="auth-container">
+        <div className="auth-page">
             <div className="auth-card">
-                <h2>Register</h2>
-                {error && <div className="error-message">{error}</div>}
-                <form onSubmit={handleSubmit}>
+                {/* Header with logo and tagline */}
+                <div className="auth-header">
+                    <div className="auth-logo">
+                        <svg className="auth-logo-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true">
+                            <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" />
+                        </svg>
+                        <span>QuizPulse</span>
+                    </div>
+                    <p className="auth-tagline">Practice. Time yourself. Improve.</p>
+                </div>
+
+                <h2 className="auth-title">Create your account</h2>
+
+                {/* Error alert */}
+                {error && (
+                    <div className="alert alert-error" role="alert">
+                        <svg className="icon-sm flex-shrink-0 mt-0-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                            <circle cx="12" cy="12" r="10" />
+                            <line x1="15" y1="9" x2="9" y2="15" />
+                            <line x1="9" y1="9" x2="15" y2="15" />
+                        </svg>
+                        <span>{error}</span>
+                    </div>
+                )}
+
+                {/* Register Form */}
+                <form onSubmit={handleSubmit} className="auth-form">
                     <div className="form-group">
-                        <label htmlFor="name">Name</label>
+                        <label htmlFor="name" className="label">Name</label>
                         <input
                             type="text"
                             id="name"
@@ -72,10 +96,13 @@ export default function Register() {
                             onChange={handleChange}
                             placeholder="Your name"
                             required
+                            className="input"
+                            autoComplete="name"
+                            disabled={loading}
                         />
                     </div>
                     <div className="form-group">
-                        <label htmlFor="email">Email</label>
+                        <label htmlFor="email" className="label">Email</label>
                         <input
                             type="email"
                             id="email"
@@ -84,10 +111,13 @@ export default function Register() {
                             onChange={handleChange}
                             placeholder="you@example.com"
                             required
+                            className="input"
+                            autoComplete="email"
+                            disabled={loading}
                         />
                     </div>
                     <div className="form-group">
-                        <label htmlFor="password">Password</label>
+                        <label htmlFor="password" className="label">Password</label>
                         <input
                             type="password"
                             id="password"
@@ -96,10 +126,13 @@ export default function Register() {
                             onChange={handleChange}
                             placeholder="At least 6 characters"
                             required
+                            className="input"
+                            autoComplete="new-password"
+                            disabled={loading}
                         />
                     </div>
                     <div className="form-group">
-                        <label htmlFor="confirmPassword">Confirm Password</label>
+                        <label htmlFor="confirmPassword" className="label">Confirm Password</label>
                         <input
                             type="password"
                             id="confirmPassword"
@@ -108,13 +141,18 @@ export default function Register() {
                             onChange={handleChange}
                             placeholder="Repeat password"
                             required
+                            className="input"
+                            autoComplete="new-password"
+                            disabled={loading}
                         />
                     </div>
-                    <button type="submit" disabled={loading} className="btn-primary">
+                    <button type="submit" disabled={loading} className="btn btn-primary btn-lg">
                         {loading ? 'Registering...' : 'Register'}
                     </button>
                 </form>
-                <p className="auth-link">
+
+                {/* Link to login */}
+                <p className="auth-footer">
                     Already have an account? <Link to="/login">Login</Link>
                 </p>
             </div>
