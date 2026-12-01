@@ -5,7 +5,7 @@ import path from 'path';
 const LOGIN_EMAIL = 'student1@test.com';
 const LOGIN_PASSWORD = 'Test@1234';
 const API_BASE = 'http://localhost:5000/api';
-const FRONTEND_BASE = 'http://localhost:5174';
+const FRONTEND_BASE = 'http://localhost:5173';
 
 const VIEWPORTS = [
   { width: 1440, height: 900, label: '1440px' },

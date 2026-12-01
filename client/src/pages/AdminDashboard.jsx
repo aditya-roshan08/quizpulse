@@ -2,6 +2,8 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import api from '../api';
+import Navbar from '../components/Navbar';
+import { Plus, Trash2 } from 'lucide-react';
 
 export default function AdminDashboard() {
     const navigate = useNavigate();
@@ -13,9 +15,6 @@ export default function AdminDashboard() {
     // Create test form state
     const [form, setForm] = useState({ title: '', subject: '', duration_min: '' });
     const [submitting, setSubmitting] = useState(false);
-
-    // Delete confirmation state
-    const [deleteConfirm, setDeleteConfirm] = useState(null); // test_id to confirm
 
     // Load user and tests on mount
     useEffect(() => {
@@ -95,114 +94,141 @@ export default function AdminDashboard() {
         navigate('/login');
     };
 
-    if (!user) return <div className="loading">Loading...</div>;
+    if (!user) return <div className="loading"><div className="spinner" /></div>;
 
     return (
-        <div className="dashboard-container">
-            <div className="dashboard-card admin-dashboard">
-                {/* Header */}
-                <div className="dashboard-header">
-                    <div>
-                        <h2>Admin Dashboard</h2>
-                        <p className="welcome">Welcome, <strong>{user.name}</strong></p>
-                    </div>
-                    <button onClick={handleLogout} className="btn-secondary">Logout</button>
-                </div>
+        <div className="admin-dashboard-page">
+            {/* Shared Navbar */}
+            <Navbar onLogout={handleLogout} />
 
-                {/* Create Test Form */}
-                <section className="admin-section">
-                    <h3>Create New Test</h3>
-                    {message.text && <div className={`message ${message.type}`}>{message.text}</div>}
-                    <form onSubmit={handleSubmit} className="create-test-form">
-                        <div className="form-row">
-                            <div className="form-group">
-                                <label htmlFor="title">Test Title</label>
-                                <input
-                                    type="text"
-                                    id="title"
-                                    name="title"
-                                    value={form.title}
-                                    onChange={(e) => setForm({ ...form, title: e.target.value })}
-                                    placeholder="e.g., JavaScript Basics"
-                                    required
-                                />
-                            </div>
-                            <div className="form-group">
-                                <label htmlFor="subject">Subject</label>
-                                <input
-                                    type="text"
-                                    id="subject"
-                                    name="subject"
-                                    value={form.subject}
-                                    onChange={(e) => setForm({ ...form, subject: e.target.value })}
-                                    placeholder="e.g., JavaScript"
-                                    required
-                                />
-                            </div>
-                            <div className="form-group">
-                                <label htmlFor="duration_min">Duration (minutes)</label>
-                                <input
-                                    type="number"
-                                    id="duration_min"
-                                    name="duration_min"
-                                    value={form.duration_min}
-                                    onChange={(e) => setForm({ ...form, duration_min: e.target.value })}
-                                    placeholder="30"
-                                    min="1"
-                                    required
-                                />
-                            </div>
-                        </div>
-                        <button type="submit" disabled={submitting} className="btn-primary">
-                            {submitting ? 'Creating...' : 'Create Test'}
-                        </button>
-                    </form>
-                </section>
-
-                {/* Tests List */}
-                <section className="admin-section">
-                    <h3>Existing Tests</h3>
-                    {loading ? (
-                        <p className="loading">Loading tests...</p>
-                    ) : tests.length === 0 ? (
-                        <p className="empty-state">No tests created yet. Create your first test above.</p>
-                    ) : (
-                        <div className="table-wrapper">
-                            <table className="tests-table">
-                                <thead>
-                                    <tr>
-                                        <th>Title</th>
-                                        <th>Subject</th>
-                                        <th>Duration</th>
-                                        <th>Actions</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {tests.map((test) => (
-                                        <tr key={test.test_id}>
-                                            <td>{test.title}</td>
-                                            <td>{test.subject}</td>
-                                            <td>{test.duration_min} min</td>
-                                            <td className="actions-cell">
-                                                <Link to={`/admin/tests/${test.test_id}`} className="btn-link">
-                                                    Manage Questions
-                                                </Link>
-                                                <button
-                                                    onClick={() => handleDelete(test.test_id)}
-                                                    className="btn-danger"
-                                                    disabled={submitting}
-                                                >
-                                                    Delete
-                                                </button>
-                                            </td>
-                                        </tr>
-                                    ))}
-                                </tbody>
-                            </table>
+            <main className="admin-dashboard-main">
+                <div className="container">
+                    {/* Toast Message */}
+                    {message.text && (
+                        <div className={`alert alert-${message.type === 'error' ? 'error' : 'success'} mb-4`} role="alert">
+                            {message.text}
                         </div>
                     )}
-                </section>
-            </div>
+
+                    {/* Create Test Form */}
+                    <section className="card mb-8" aria-labelledby="create-test-heading">
+                        <div className="card-header">
+                            <h3 id="create-test-heading" className="card-title">Create New Test</h3>
+                        </div>
+                        <div className="card-body">
+                            <form onSubmit={handleSubmit} className="create-test-form">
+                                <div className="form-row">
+                                    <div className="form-group">
+                                        <label htmlFor="title" className="label">Test Title</label>
+                                        <input
+                                            type="text"
+                                            id="title"
+                                            name="title"
+                                            value={form.title}
+                                            onChange={(e) => setForm({ ...form, title: e.target.value })}
+                                            placeholder="e.g., JavaScript Basics"
+                                            required
+                                            className="input"
+                                        />
+                                    </div>
+                                    <div className="form-group">
+                                        <label htmlFor="subject" className="label">Subject</label>
+                                        <input
+                                            type="text"
+                                            id="subject"
+                                            name="subject"
+                                            value={form.subject}
+                                            onChange={(e) => setForm({ ...form, subject: e.target.value })}
+                                            placeholder="e.g., JavaScript"
+                                            required
+                                            className="input"
+                                        />
+                                    </div>
+                                    <div className="form-group">
+                                        <label htmlFor="duration_min" className="label">Duration (minutes)</label>
+                                        <input
+                                            type="number"
+                                            id="duration_min"
+                                            name="duration_min"
+                                            value={form.duration_min}
+                                            onChange={(e) => setForm({ ...form, duration_min: e.target.value })}
+                                            placeholder="30"
+                                            min="1"
+                                            required
+                                            className="input"
+                                        />
+                                    </div>
+                                </div>
+                                <button type="submit" disabled={submitting} className="btn btn-primary">
+                                    <Plus className="icon-sm" aria-hidden="true" />
+                                    {submitting ? 'Creating...' : 'Create Test'}
+                                </button>
+                            </form>
+                        </div>
+                    </section>
+
+                    {/* Tests List */}
+                    <section className="card" aria-labelledby="tests-heading">
+                        <div className="card-header">
+                            <h3 id="tests-heading" className="card-title">Existing Tests</h3>
+                        </div>
+                        <div className="card-body">
+                            {loading ? (
+                                <div className="loading"><div className="spinner" /><span className="ml-2">Loading tests...</span></div>
+                            ) : tests.length === 0 ? (
+                                <div className="section-empty" role="status">
+                                    <svg className="section-empty-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                                        <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+                                        <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+                                    </svg>
+                                    <h4 className="section-empty-title">No tests created yet</h4>
+                                    <p className="section-empty-text">Create your first test using the form above.</p>
+                                </div>
+                            ) : (
+                                <div className="table-wrapper">
+                                    <table className="table" role="table">
+                                        <thead>
+                                            <tr>
+                                                <th scope="col">Title</th>
+                                                <th scope="col">Subject</th>
+                                                <th scope="col">Duration</th>
+                                                <th scope="col">Actions</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {tests.map((test) => (
+                                                <tr key={test.test_id}>
+                                                    <td>
+                                                        <span className="font-medium">{test.title}</span>
+                                                    </td>
+                                                    <td>
+                                                        <span className="badge badge-primary">{test.subject}</span>
+                                                    </td>
+                                                    <td>{test.duration_min} min</td>
+                                                    <td className="actions-cell">
+                                                        <Link to={`/admin/tests/${test.test_id}`} className="btn btn-secondary btn-sm">
+                                                            <span className="mr-1" aria-hidden="true">📝</span>
+                                                            Manage Questions
+                                                        </Link>
+                                                        <button
+                                                            onClick={() => handleDelete(test.test_id)}
+                                                            className="btn btn-danger btn-sm"
+                                                            disabled={submitting}
+                                                        >
+                                                            <Trash2 className="icon-sm mr-1" aria-hidden="true" />
+                                                            Delete
+                                                        </button>
+                                                    </td>
+                                                </tr>
+                                            ))}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            )}
+                        </div>
+                    </section>
+                </div>
+            </main>
         </div>
     );
 }

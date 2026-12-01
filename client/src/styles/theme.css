@@ -3203,3 +3203,294 @@ select.input:focus {
     justify-content: center;
   }
 }
+
+/* ============================
+   Admin Pages (New Design)
+   ============================ */
+.admin-dashboard-page,
+.manage-questions-page {
+  min-height: 100vh;
+  background: var(--color-background);
+}
+
+.admin-dashboard-main,
+.manage-questions-main {
+  padding: var(--space-6) 0;
+}
+
+.card-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+.actions-cell {
+  white-space: nowrap;
+}
+
+.actions-cell .btn {
+  margin-left: var(--space-2);
+}
+
+.actions-cell .btn:first-child {
+  margin-left: 0;
+}
+
+.mr-1 {
+  margin-right: var(--space-1);
+}
+
+/* Form row: 3 cols on desktop (>=1024), 1 col on mobile */
+.form-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--space-4);
+}
+
+@media (max-width: 1023px) {
+  .form-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Options grid for Add Question form: 2x2 on desktop (>=1024), 1 col on mobile */
+.options-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: var(--space-4);
+}
+
+@media (max-width: 1023px) {
+  .options-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Option letter circle for form labels */
+.option-letter-circle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--color-primary-light);
+  color: var(--color-primary);
+  font-weight: 700;
+  font-size: 12px;
+  margin-right: var(--space-2);
+  flex-shrink: 0;
+}
+
+/* Question cards in Manage Questions */
+.questions-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.question-card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  padding: var(--space-5);
+  transition: all var(--transition-fast);
+}
+
+.question-card:hover {
+  box-shadow: var(--shadow-md);
+  border-color: var(--color-border-strong);
+}
+
+.question-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-3);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.question-number {
+  font-weight: 600;
+  color: var(--color-primary);
+  font-size: 15px;
+}
+
+.question-marks {
+  background: var(--color-background);
+  color: var(--color-text-muted);
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-full);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.question-text {
+  margin: 0 0 var(--space-4);
+  font-size: 16px;
+  color: var(--color-text);
+  line-height: 1.6;
+}
+
+.question-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+}
+
+/* Options grid in question cards */
+.question-card .options-grid {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+@media (min-width: 1024px) {
+  .question-card .options-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+.option-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-background);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius-md);
+  transition: all var(--transition-fast);
+  min-height: 48px;
+}
+
+.option-letter {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--color-text-muted);
+  background: var(--color-surface);
+  border: 2px solid var(--color-border);
+}
+
+.option-text {
+  flex: 1;
+  font-size: 15px;
+  color: var(--color-text);
+  line-height: 1.5;
+  word-wrap: break-word;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+/* Correct option highlighted in green */
+.option-item.correct {
+  background: var(--color-success-bg);
+  border-color: var(--color-success);
+  color: var(--color-success-text);
+}
+
+.option-item.correct .option-letter {
+  background: var(--color-success);
+  border-color: var(--color-success);
+  color: white;
+}
+
+/* Back link */
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-primary);
+  font-weight: 500;
+}
+
+.back-link:hover {
+  color: var(--color-primary-dark);
+}
+
+/* btn-link inside question-actions should use new button styles */
+.question-actions .btn-link {
+  background-color: var(--color-background);
+  color: var(--color-text);
+  border: 1px solid var(--color-border);
+  padding: var(--space-2) var(--space-4);
+  font-size: 13px;
+  text-decoration: none;
+}
+
+.question-actions .btn-link:hover:not(:disabled) {
+  background-color: var(--color-border);
+  border-color: var(--color-border-strong);
+}
+
+.question-actions .btn-link .icon-sm {
+  margin-right: var(--space-1);
+}
+
+/* Section empty state (used in Dashboard) */
+.section-empty {
+  text-align: center;
+  padding: var(--space-10) var(--space-4);
+  color: var(--color-text-muted);
+}
+
+.section-empty-icon {
+  width: 64px;
+  height: 64px;
+  margin: 0 auto var(--space-4);
+  opacity: 0.5;
+}
+
+.section-empty-title {
+  margin: 0 0 var(--space-2);
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.section-empty-text {
+  margin: 0;
+  font-size: 14px;
+}
+
+/* Loading spinner */
+.loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  color: var(--color-text-muted);
+  padding: var(--space-6);
+}
+
+.spinner {
+  width: 24px;
+  height: 24px;
+  border: 3px solid var(--color-border);
+  border-top-color: var(--color-primary);
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+/* Icon sizes */
+.icon-sm { width: 14px; height: 14px; }
+.icon-md { width: 20px; height: 20px; }
+.icon-lg { width: 24px; height: 24px; }
