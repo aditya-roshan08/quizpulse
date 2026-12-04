@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import api from '../api';
 import Navbar from '../components/Navbar';
-import { Plus, Trash2 } from 'lucide-react';
+import { Plus, Trash2, FileText } from 'lucide-react';
 
 export default function AdminDashboard() {
     const navigate = useNavigate();
@@ -101,6 +101,16 @@ export default function AdminDashboard() {
             {/* Shared Navbar */}
             <Navbar onLogout={handleLogout} />
 
+            {/* Page Header - left-aligned, uses .container for consistent width */}
+            <header className="dashboard-header">
+                <div className="container">
+                    <div className="dashboard-greeting">
+                        <h1>Admin Dashboard</h1>
+                        <p>Create and manage tests, questions, and view results.</p>
+                    </div>
+                </div>
+            </header>
+
             <main className="admin-dashboard-main">
                 <div className="container">
                     {/* Toast Message */}
@@ -168,7 +178,7 @@ export default function AdminDashboard() {
                     </section>
 
                     {/* Tests List */}
-                    <section className="card" aria-labelledby="tests-heading">
+                    <section className="card mb-8" aria-labelledby="tests-heading">
                         <div className="card-header">
                             <h3 id="tests-heading" className="card-title">Existing Tests</h3>
                         </div>
@@ -207,7 +217,7 @@ export default function AdminDashboard() {
                                                     <td>{test.duration_min} min</td>
                                                     <td className="actions-cell">
                                                         <Link to={`/admin/tests/${test.test_id}`} className="btn btn-secondary btn-sm">
-                                                            <span className="mr-1" aria-hidden="true">📝</span>
+                                                            <FileText className="icon-sm mr-1" aria-hidden="true" />
                                                             Manage Questions
                                                         </Link>
                                                         <button
