@@ -513,6 +513,82 @@ select.input:focus {
   margin-bottom: var(--space-4);
 }
 
+.mb-5 {
+  margin-bottom: var(--space-5);
+}
+
+.mb-6 {
+  margin-bottom: var(--space-6);
+}
+
+.mb-8 {
+  margin-bottom: var(--space-8);
+}
+
+.mb-10 {
+  margin-bottom: var(--space-10);
+}
+
+.mb-12 {
+  margin-bottom: var(--space-12);
+}
+
+.ml-1 {
+  margin-left: var(--space-1);
+}
+
+.ml-3 {
+  margin-left: var(--space-3);
+}
+
+.ml-4 {
+  margin-left: var(--space-4);
+}
+
+.mr-1 {
+  margin-right: var(--space-1);
+}
+
+.mr-3 {
+  margin-right: var(--space-3);
+}
+
+.mr-4 {
+  margin-right: var(--space-4);
+}
+
+.mt-0 {
+  margin-top: 0;
+}
+
+.m-0 {
+  margin: 0;
+}
+
+.gap-1 {
+  gap: var(--space-1);
+}
+
+.gap-5 {
+  gap: var(--space-5);
+}
+
+.flex-wrap {
+  flex-wrap: wrap;
+}
+
+.text-xl {
+  font-size: 20px;
+}
+
+.text-gray-900 {
+  color: #111827;
+}
+
+.text-gray-500 {
+  color: #6b7280;
+}
+
 .ml-2 {
   margin-left: var(--space-2);
 }
@@ -3218,6 +3294,21 @@ select.input:focus {
   padding: var(--space-6) 0;
 }
 
+.admin-dashboard-content,
+.manage-questions-content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.manage-questions-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+
 .card-title {
   margin: 0;
   font-size: 18px;
@@ -3235,10 +3326,6 @@ select.input:focus {
 
 .actions-cell .btn:first-child {
   margin-left: 0;
-}
-
-.mr-1 {
-  margin-right: var(--space-1);
 }
 
 /* Form row: 3 cols on desktop (>=1024), 1 col on mobile */

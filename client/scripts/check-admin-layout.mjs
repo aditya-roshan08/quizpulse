@@ -270,7 +270,28 @@ async function measureAdminDashboard(page, viewportWidth, viewportHeight, label,
     expected: 'subject column present, 2 action buttons per row (same line, same height, no overlap)'
   };
 
-  // 6. Console errors check
+  // 6. Card gap check: vertical distance between Create New Test card and Existing Tests card >= 16px
+  const createTestCard = page.locator('section.card').nth(0);
+  const existingTestsCard = page.locator('section.card').nth(1);
+  const createTestCardBox = await createTestCard.boundingBox();
+  const existingTestsCardBox = await existingTestsCard.boundingBox();
+  let cardGapPass = true;
+  let cardGapDetails = '';
+  if (createTestCardBox && existingTestsCardBox) {
+    const gap = existingTestsCardBox.y - (createTestCardBox.y + createTestCardBox.height);
+    cardGapPass = gap >= 16;
+    cardGapDetails = `gap=${Math.round(gap)}px`;
+  } else {
+    cardGapPass = false;
+    cardGapDetails = 'cards not found';
+  }
+  results.checks.cardGap = {
+    pass: cardGapPass,
+    measured: cardGapDetails,
+    expected: 'vertical gap between cards >= 16px'
+  };
+
+  // 7. Console errors check
   const consoleErrors = [];
   page.on('console', msg => {
     if (msg.type() === 'error') {
@@ -605,7 +626,31 @@ async function measureManageQuestions(page, viewportWidth, viewportHeight, label
     expected: 'primary buttons and badges contrast >= 4.5:1'
   };
 
-  // 11. Console errors check
+  // 11. Card gap checks on Manage Questions page: header -> Add Question card -> Questions List card
+  const headerEl = page.locator('.manage-questions-header').first();
+  const addQuestionCard = page.locator('section.card').nth(0);
+  const questionsListCard = page.locator('section.card').nth(1);
+  const headerBox = await headerEl.boundingBox();
+  const addQuestionCardBox = await addQuestionCard.boundingBox();
+  const questionsListCardBox = await questionsListCard.boundingBox();
+  let cardGapPass = true;
+  let cardGapDetails = '';
+  if (headerBox && addQuestionCardBox && questionsListCardBox) {
+    const gap1 = addQuestionCardBox.y - (headerBox.y + headerBox.height);
+    const gap2 = questionsListCardBox.y - (addQuestionCardBox.y + addQuestionCardBox.height);
+    cardGapPass = gap1 >= 16 && gap2 >= 16;
+    cardGapDetails = `header->form gap=${Math.round(gap1)}px, form->list gap=${Math.round(gap2)}px`;
+  } else {
+    cardGapPass = false;
+    cardGapDetails = `header=${!!headerBox}, formCard=${!!addQuestionCardBox}, listCard=${!!questionsListCardBox}`;
+  }
+  results.checks.cardGap = {
+    pass: cardGapPass,
+    measured: cardGapDetails,
+    expected: 'vertical gaps between header, form card, and list card >= 16px'
+  };
+
+  // 12. Console errors check
   const consoleErrors = [];
   page.on('console', msg => {
     if (msg.type() === 'error') {
@@ -728,6 +773,7 @@ async function runChecks() {
     'correctOptionHighlight',
     'editDeleteButtons',
     'contrastRatio',
+    'cardGap',
     'noConsoleErrors'
   ];
 

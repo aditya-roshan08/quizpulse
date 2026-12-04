@@ -155,221 +155,223 @@ export default function ManageQuestions() {
 
             <main className="manage-questions-main">
                 <div className="container">
-                    {/* Toast Message */}
-                    {message.text && (
-                        <div className={`alert alert-${message.type === 'error' ? 'error' : 'success'} mb-4`} role="alert">
-                            {message.text}
-                        </div>
-                    )}
-
-                    {/* Back link + Test Title + Subject Badge */}
-                    <div className="mb-6 flex items-center justify-between flex-wrap gap-4">
-                        <Link to="/admin" className="btn btn-link back-link">
-                            ← Back to Dashboard
-                        </Link>
-                        {test && (
-                            <div className="flex items-center gap-3 flex-wrap">
-                                <h2 className="text-xl font-bold text-gray-900 m-0">{test.title}</h2>
-                                <span className="badge badge-primary">{test.subject}</span>
-                                <span className="text-sm text-gray-500">{test.duration_min} min</span>
+                    <div className="manage-questions-content">
+                        {/* Toast Message */}
+                        {message.text && (
+                            <div className={`alert alert-${message.type === 'error' ? 'error' : 'success'}`} role="alert">
+                                {message.text}
                             </div>
                         )}
-                    </div>
 
-                    {/* Add/Edit Question Form */}
-                    <section className="card mb-8" aria-labelledby="question-form-heading" id="question-form">
-                        <div className="card-header">
-                            <h3 id="question-form-heading" className="card-title">
-                                {editingId ? 'Edit Question' : 'Add New Question'}
-                            </h3>
-                        </div>
-                        <div className="card-body">
-                            <form onSubmit={handleSubmit} className="question-form">
-                                <div className="form-group full-width">
-                                    <label htmlFor="question_text" className="label">Question Text</label>
-                                    <textarea
-                                        id="question_text"
-                                        name="question_text"
-                                        value={form.question_text}
-                                        onChange={handleChange}
-                                        placeholder="Enter the question..."
-                                        rows="3"
-                                        required
-                                        className="input"
-                                        style={{ minHeight: '60px' }}
-                                    />
-                                </div>
-
-                                {/* Options in 2x2 grid at desktop, stacked at mobile */}
-                                <div className="form-row options-grid">
-                                    <div className="form-group">
-                                        <label htmlFor="opt_a" className="label">
-                                            <span className="option-letter-circle">A</span> Option A
-                                        </label>
-                                        <input
-                                            type="text"
-                                            id="opt_a"
-                                            name="opt_a"
-                                            value={form.opt_a}
-                                            onChange={handleChange}
-                                            placeholder="Option A"
-                                            required
-                                            className="input"
-                                        />
-                                    </div>
-                                    <div className="form-group">
-                                        <label htmlFor="opt_b" className="label">
-                                            <span className="option-letter-circle">B</span> Option B
-                                        </label>
-                                        <input
-                                            type="text"
-                                            id="opt_b"
-                                            name="opt_b"
-                                            value={form.opt_b}
-                                            onChange={handleChange}
-                                            placeholder="Option B"
-                                            required
-                                            className="input"
-                                        />
-                                    </div>
-                                    <div className="form-group">
-                                        <label htmlFor="opt_c" className="label">
-                                            <span className="option-letter-circle">C</span> Option C
-                                        </label>
-                                        <input
-                                            type="text"
-                                            id="opt_c"
-                                            name="opt_c"
-                                            value={form.opt_c}
-                                            onChange={handleChange}
-                                            placeholder="Option C"
-                                            required
-                                            className="input"
-                                        />
-                                    </div>
-                                    <div className="form-group">
-                                        <label htmlFor="opt_d" className="label">
-                                            <span className="option-letter-circle">D</span> Option D
-                                        </label>
-                                        <input
-                                            type="text"
-                                            id="opt_d"
-                                            name="opt_d"
-                                            value={form.opt_d}
-                                            onChange={handleChange}
-                                            placeholder="Option D"
-                                            required
-                                            className="input"
-                                        />
-                                    </div>
-                                </div>
-
-                                <div className="form-row">
-                                    <div className="form-group">
-                                        <label htmlFor="correct_option" className="label">Correct Option</label>
-                                        <select
-                                            id="correct_option"
-                                            name="correct_option"
-                                            value={form.correct_option}
-                                            onChange={handleChange}
-                                            required
-                                            className="input"
-                                        >
-                                            <option value="A">A</option>
-                                            <option value="B">B</option>
-                                            <option value="C">C</option>
-                                            <option value="D">D</option>
-                                        </select>
-                                    </div>
-                                    <div className="form-group">
-                                        <label htmlFor="marks" className="label">Marks</label>
-                                        <input
-                                            type="number"
-                                            id="marks"
-                                            name="marks"
-                                            value={form.marks}
-                                            onChange={handleChange}
-                                            min="1"
-                                            required
-                                            className="input"
-                                        />
-                                    </div>
-                                </div>
-
-                                <div className="form-actions">
-                                    <button type="submit" disabled={submitting} className="btn btn-primary">
-                                        {submitting ? 'Saving...' : (editingId ? 'Update Question' : 'Add Question')}
-                                    </button>
-                                    {editingId && (
-                                        <button type="button" onClick={resetForm} className="btn btn-secondary">
-                                            Cancel Edit
-                                        </button>
-                                    )}
-                                </div>
-                            </form>
-                        </div>
-                    </section>
-
-                    {/* Questions List */}
-                    <section className="card" aria-labelledby="questions-heading">
-                        <div className="card-header">
-                            <h3 id="questions-heading" className="card-title">Questions ({questions.length})</h3>
-                        </div>
-                        <div className="card-body">
-                            {loading ? (
-                                <div className="loading"><div className="spinner" /><span className="ml-2">Loading questions...</span></div>
-                            ) : questions.length === 0 ? (
-                                <div className="section-empty" role="status">
-                                    <svg className="section-empty-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
-                                        <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
-                                        <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
-                                    </svg>
-                                    <h4 className="section-empty-title">No questions yet</h4>
-                                    <p className="section-empty-text">Add your first question using the form above.</p>
-                                </div>
-                            ) : (
-                                <div className="questions-list">
-                                    {questions.map((q, index) => (
-                                        <div key={q.q_id} className="question-card">
-                                            <div className="question-header">
-                                                <span className="question-number">Q{index + 1}</span>
-                                                <span className="question-marks">{q.marks} mark{q.marks > 1 ? 's' : ''}</span>
-                                            </div>
-                                            <p className="question-text">{q.question_text}</p>
-                                            <div className="options-grid">
-                                                {['A', 'B', 'C', 'D'].map((opt) => (
-                                                    <div
-                                                        key={opt}
-                                                        className={`option-item ${q.correct_option === opt ? 'correct' : ''}`}
-                                                    >
-                                                        <span className="option-letter">{opt}.</span>
-                                                        <span className="option-text">{q[`opt_${opt.toLowerCase()}`]}</span>
-                                                    </div>
-                                                ))}
-                                            </div>
-                                            <div className="question-actions">
-                                                <button
-                                                    onClick={() => startEdit(q)}
-                                                    className="btn btn-secondary btn-sm btn-link"
-                                                >
-                                                    <Edit className="icon-sm mr-1" aria-hidden="true" />
-                                                    Edit
-                                                </button>
-                                                <button
-                                                    onClick={() => handleDelete(q.q_id)}
-                                                    className="btn btn-danger btn-sm"
-                                                    disabled={submitting}
-                                                >
-                                                    <Trash2 className="icon-sm mr-1" aria-hidden="true" />
-                                                    Delete
-                                                </button>
-                                            </div>
-                                        </div>
-                                    ))}
+                        {/* Back link + Test Title + Subject Badge */}
+                        <header className="manage-questions-header">
+                            <Link to="/admin" className="btn btn-link back-link">
+                                ← Back to Dashboard
+                            </Link>
+                            {test && (
+                                <div className="flex items-center gap-3 flex-wrap">
+                                    <h2 className="text-xl font-bold text-gray-900 m-0">{test.title}</h2>
+                                    <span className="badge badge-primary">{test.subject}</span>
+                                    <span className="text-sm text-gray-500">{test.duration_min} min</span>
                                 </div>
                             )}
-                        </div>
-                    </section>
+                        </header>
+
+                        {/* Add/Edit Question Form */}
+                        <section className="card" aria-labelledby="question-form-heading" id="question-form">
+                            <div className="card-header">
+                                <h3 id="question-form-heading" className="card-title">
+                                    {editingId ? 'Edit Question' : 'Add New Question'}
+                                </h3>
+                            </div>
+                            <div className="card-body">
+                                <form onSubmit={handleSubmit} className="question-form">
+                                    <div className="form-group full-width">
+                                        <label htmlFor="question_text" className="label">Question Text</label>
+                                        <textarea
+                                            id="question_text"
+                                            name="question_text"
+                                            value={form.question_text}
+                                            onChange={handleChange}
+                                            placeholder="Enter the question..."
+                                            rows="3"
+                                            required
+                                            className="input"
+                                            style={{ minHeight: '60px' }}
+                                        />
+                                    </div>
+
+                                    {/* Options in 2x2 grid at desktop, stacked at mobile */}
+                                    <div className="form-row options-grid">
+                                        <div className="form-group">
+                                            <label htmlFor="opt_a" className="label">
+                                                <span className="option-letter-circle">A</span> Option A
+                                            </label>
+                                            <input
+                                                type="text"
+                                                id="opt_a"
+                                                name="opt_a"
+                                                value={form.opt_a}
+                                                onChange={handleChange}
+                                                placeholder="Option A"
+                                                required
+                                                className="input"
+                                            />
+                                        </div>
+                                        <div className="form-group">
+                                            <label htmlFor="opt_b" className="label">
+                                                <span className="option-letter-circle">B</span> Option B
+                                            </label>
+                                            <input
+                                                type="text"
+                                                id="opt_b"
+                                                name="opt_b"
+                                                value={form.opt_b}
+                                                onChange={handleChange}
+                                                placeholder="Option B"
+                                                required
+                                                className="input"
+                                            />
+                                        </div>
+                                        <div className="form-group">
+                                            <label htmlFor="opt_c" className="label">
+                                                <span className="option-letter-circle">C</span> Option C
+                                            </label>
+                                            <input
+                                                type="text"
+                                                id="opt_c"
+                                                name="opt_c"
+                                                value={form.opt_c}
+                                                onChange={handleChange}
+                                                placeholder="Option C"
+                                                required
+                                                className="input"
+                                            />
+                                        </div>
+                                        <div className="form-group">
+                                            <label htmlFor="opt_d" className="label">
+                                                <span className="option-letter-circle">D</span> Option D
+                                            </label>
+                                            <input
+                                                type="text"
+                                                id="opt_d"
+                                                name="opt_d"
+                                                value={form.opt_d}
+                                                onChange={handleChange}
+                                                placeholder="Option D"
+                                                required
+                                                className="input"
+                                            />
+                                        </div>
+                                    </div>
+
+                                    <div className="form-row">
+                                        <div className="form-group">
+                                            <label htmlFor="correct_option" className="label">Correct Option</label>
+                                            <select
+                                                id="correct_option"
+                                                name="correct_option"
+                                                value={form.correct_option}
+                                                onChange={handleChange}
+                                                required
+                                                className="input"
+                                            >
+                                                <option value="A">A</option>
+                                                <option value="B">B</option>
+                                                <option value="C">C</option>
+                                                <option value="D">D</option>
+                                            </select>
+                                        </div>
+                                        <div className="form-group">
+                                            <label htmlFor="marks" className="label">Marks</label>
+                                            <input
+                                                type="number"
+                                                id="marks"
+                                                name="marks"
+                                                value={form.marks}
+                                                onChange={handleChange}
+                                                min="1"
+                                                required
+                                                className="input"
+                                            />
+                                        </div>
+                                    </div>
+
+                                    <div className="form-actions">
+                                        <button type="submit" disabled={submitting} className="btn btn-primary">
+                                            {submitting ? 'Saving...' : (editingId ? 'Update Question' : 'Add Question')}
+                                        </button>
+                                        {editingId && (
+                                            <button type="button" onClick={resetForm} className="btn btn-secondary">
+                                                Cancel Edit
+                                            </button>
+                                        )}
+                                    </div>
+                                </form>
+                            </div>
+                        </section>
+
+                        {/* Questions List */}
+                        <section className="card" aria-labelledby="questions-heading">
+                            <div className="card-header">
+                                <h3 id="questions-heading" className="card-title">Questions ({questions.length})</h3>
+                            </div>
+                            <div className="card-body">
+                                {loading ? (
+                                    <div className="loading"><div className="spinner" /><span className="ml-2">Loading questions...</span></div>
+                                ) : questions.length === 0 ? (
+                                    <div className="section-empty" role="status">
+                                        <svg className="section-empty-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                                            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+                                            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+                                        </svg>
+                                        <h4 className="section-empty-title">No questions yet</h4>
+                                        <p className="section-empty-text">Add your first question using the form above.</p>
+                                    </div>
+                                ) : (
+                                    <div className="questions-list">
+                                        {questions.map((q, index) => (
+                                            <div key={q.q_id} className="question-card">
+                                                <div className="question-header">
+                                                    <span className="question-number">Q{index + 1}</span>
+                                                    <span className="question-marks">{q.marks} mark{q.marks > 1 ? 's' : ''}</span>
+                                                </div>
+                                                <p className="question-text">{q.question_text}</p>
+                                                <div className="options-grid">
+                                                    {['A', 'B', 'C', 'D'].map((opt) => (
+                                                        <div
+                                                            key={opt}
+                                                            className={`option-item ${q.correct_option === opt ? 'correct' : ''}`}
+                                                        >
+                                                            <span className="option-letter">{opt}.</span>
+                                                            <span className="option-text">{q[`opt_${opt.toLowerCase()}`]}</span>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                                <div className="question-actions">
+                                                    <button
+                                                        onClick={() => startEdit(q)}
+                                                        className="btn btn-secondary btn-sm btn-link"
+                                                    >
+                                                        <Edit className="icon-sm mr-1" aria-hidden="true" />
+                                                        Edit
+                                                    </button>
+                                                    <button
+                                                        onClick={() => handleDelete(q.q_id)}
+                                                        className="btn btn-danger btn-sm"
+                                                        disabled={submitting}
+                                                    >
+                                                        <Trash2 className="icon-sm mr-1" aria-hidden="true" />
+                                                        Delete
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        </section>
+                    </div>
                 </div>
             </main>
         </div>
