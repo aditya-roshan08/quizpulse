@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import api from '../api';
 import Navbar from '../components/Navbar';
-import { Check, X, Circle, ArrowLeft, RotateCcw, Filter, Trophy } from 'lucide-react';
+import { Check, X, Circle, ArrowLeft, RotateCcw, Filter, Trophy, Award } from 'lucide-react';
 
 export default function ResultPage() {
     const { attemptId } = useParams();
@@ -13,6 +13,7 @@ export default function ResultPage() {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
     const [activeFilter, setActiveFilter] = useState('all'); // 'all' | 'correct' | 'wrong' | 'skipped'
+    const [leaderboardMe, setLeaderboardMe] = useState(null); // Current user's rank from leaderboard
 
     // Fetch result with retry logic (preserved from original)
     useEffect(() => {
@@ -27,6 +28,18 @@ export default function ResultPage() {
                 if (!cancelled) {
                     setResult(res.data);
                     setLoading(false);
+                    // Fetch leaderboard to get current user's rank
+                    if (res.data.test_id) {
+                        try {
+                            const lbRes = await api.get(`/tests/${res.data.test_id}/leaderboard`);
+                            if (lbRes.data.me) {
+                                setLeaderboardMe(lbRes.data.me);
+                            }
+                        } catch (lbErr) {
+                            // Silently ignore leaderboard fetch errors
+                            console.debug('Could not fetch leaderboard rank:', lbErr);
+                        }
+                    }
                 }
             } catch (err) {
                 if (cancelled) return;
@@ -162,12 +175,30 @@ export default function ResultPage() {
                     {/* Summary Card */}
                     <section className="result-summary card" aria-labelledby="result-title">
                         <div className="card-body">
-                            {/* Header: Title + Subject Badge (only if subject exists) */}
+                            {/* Header: Title + Subject Badge + View Leaderboard button (desktop) */}
                             <div className="result-header">
-                                <h1 id="result-title" className="result-title">{result.test_title}</h1>
-                                {result.subject && (
-                                    <span className="badge badge-primary result-subject">{result.subject}</span>
-                                )}
+                                <div className="result-title-row">
+                                    <h1 id="result-title" className="result-title">{result.test_title}</h1>
+                                    {result.subject && (
+                                        <span className="badge badge-primary result-subject">{result.subject}</span>
+                                    )}
+                                    {leaderboardMe && (
+                                        <span className="badge badge-primary result-rank-badge">
+                                            Rank #{leaderboardMe.rank} of {leaderboardMe.total_students} on this test
+                                        </span>
+                                    )}
+                                </div>
+                                {/* View Leaderboard button - on desktop next to title, on mobile below message */}
+                                <div className="result-leaderboard-btn-wrap">
+                                    <button
+                                        onClick={() => navigate(`/leaderboard/${result.test_id}`)}
+                                        className="btn btn-secondary"
+                                        aria-label={`View leaderboard for ${result.test_title}`}
+                                    >
+                                        <Trophy className="icon-sm mr-2" aria-hidden="true" />
+                                        View Leaderboard
+                                    </button>
+                                </div>
                             </div>
 
                             {/* Percentage Ring + Stats Row */}
@@ -399,7 +430,7 @@ export default function ResultPage() {
                         </section>
                     )}
 
-                    {/* Sticky Footer */}
+                    {/* Footer */}
                     <footer className="result-footer">
                         <div className="result-footer-inner">
                             <button
@@ -408,13 +439,6 @@ export default function ResultPage() {
                             >
                                 <RotateCcw className="icon-sm mr-2" aria-hidden="true" />
                                 Retake Test
-                            </button>
-                            <button
-                                onClick={() => navigate(`/leaderboard/${result.test_id}`)}
-                                className="btn btn-secondary"
-                            >
-                                <Trophy className="icon-sm mr-2" aria-hidden="true" />
-                                Leaderboard
                             </button>
                             <button
                                 onClick={handleBackToDashboard}

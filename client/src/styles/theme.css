@@ -2773,9 +2773,18 @@ select.input:focus {
 
 .result-header {
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: flex-start;
   gap: var(--space-3);
   margin-bottom: var(--space-6);
+}
+
+.result-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  width: 100%;
 }
 
 .result-title {
@@ -2793,6 +2802,26 @@ select.input:focus {
 @media (max-width: 600px) {
   .result-title {
     font-size: 20px;
+  }
+}
+
+.result-rank-badge {
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* View Leaderboard button in summary card */
+.result-leaderboard-btn-wrap {
+  width: 100%;
+  margin-top: var(--space-2);
+}
+
+@media (min-width: 601px) {
+  .result-leaderboard-btn-wrap {
+    width: auto;
+    margin-top: 0;
+    margin-left: auto;
   }
 }
 

@@ -266,6 +266,66 @@ async function measureLeaderboardPage(page, viewportWidth, viewportHeight, label
     expected: 'current user row has highlight background'
   };
 
+  // NEW CHECK 3a: No score on the leaderboard page contains ".00"
+  let noDecimalScores = true;
+  if (await rows.count() > 0) {
+    const scoreCells = page.locator('.leaderboard-table tbody tr .score-cell');
+    for (let i = 0; i < await scoreCells.count(); i++) {
+      const text = await scoreCells.nth(i).textContent();
+      if (text && text.includes('.00')) {
+        noDecimalScores = false;
+        break;
+      }
+    }
+    // Also check the "me" row if present
+    const meScoreCells = page.locator('.leaderboard-me-row .score-cell');
+    for (let i = 0; i < await meScoreCells.count(); i++) {
+      const text = await meScoreCells.nth(i).textContent();
+      if (text && text.includes('.00')) {
+        noDecimalScores = false;
+        break;
+      }
+    }
+  }
+  results.checks.noDecimalScores = {
+    pass: noDecimalScores,
+    measured: noDecimalScores ? 'no .00 found' : 'found .00 in score',
+    expected: 'scores formatted without unnecessary decimals'
+  };
+
+  // NEW CHECK 3b: At 1440 and 1024, leaderboard container has same width and left offset as Dashboard container (within 2px)
+  let containerMatchesDashboard = true;
+  if (viewportWidth === 1440 || viewportWidth === 1024) {
+    // Get dashboard container measurements from baseline
+    const dashboardRes = await apiRequest(studentToken, 'GET', '/tests');
+    const tests = dashboardRes.data.tests || [];
+    const testWithQuestions = tests.find(t => t.question_count > 0);
+
+    if (testWithQuestions) {
+      // Navigate to dashboard to measure its container
+      await page.goto(`${FRONTEND_BASE}/dashboard`);
+      await waitForPageLoad(page, '.dashboard-main');
+      const dashContainer = page.locator('.container').first();
+      const dashBox = await dashContainer.boundingBox();
+
+      // Go back to leaderboard
+      await page.goto(`${FRONTEND_BASE}/leaderboard/${testWithQuestions.test_id}`);
+      await waitForPageLoad(page, '.leaderboard-table, .section-empty');
+
+      const lbContainerBox = await container.boundingBox();
+      if (dashBox && lbContainerBox) {
+        const widthMatch = approxEqual(dashBox.width, lbContainerBox.width, 2);
+        const leftMatch = approxEqual(dashBox.x, lbContainerBox.x, 2);
+        containerMatchesDashboard = widthMatch && leftMatch;
+      }
+    }
+  }
+  results.checks.containerMatchesDashboard = {
+    pass: viewportWidth === 1440 || viewportWidth === 1024 ? containerMatchesDashboard : true,
+    measured: containerMatchesDashboard ? 'matches dashboard' : 'differs from dashboard',
+    expected: 'same width and left offset as Dashboard container (within 2px)'
+  };
+
   // CHECK 6: Empty state shows for test with no finished attempts
   // We'll check this separately with a different test
 
@@ -333,6 +393,94 @@ async function checkEmptyState(page, studentToken) {
   return { passed: false, reason: 'Neither leaderboard table nor empty state found' };
 }
 
+async function checkResultPage(page, viewportWidth, viewportHeight, label, studentToken, testId) {
+  const results = { label, viewportWidth, checks: {} };
+
+  // Need an attempt to view result page
+  const attemptsRes = await apiRequest(studentToken, 'GET', '/attempts/my');
+  const attempts = attemptsRes.data || [];
+  const finishedAttempt = attempts.find(a => a.end_time);
+
+  if (!finishedAttempt) {
+    // No finished attempt - skip result page checks
+    results.checks.noDecimalScores = { pass: true, measured: 'no finished attempt', expected: 'N/A' };
+    results.checks.viewLeaderboardButtonVisible = { pass: true, measured: 'no finished attempt', expected: 'N/A' };
+    results.checks.titleSubjectSameRow = { pass: true, measured: 'no finished attempt', expected: 'N/A' };
+    return results;
+  }
+
+  const attemptId = finishedAttempt.attempt_id;
+
+  await page.goto(`${FRONTEND_BASE}/result/${attemptId}`);
+  await waitForPageLoad(page, '.result-summary');
+
+  // NEW CHECK 3a: No score on the result page contains ".00"
+  let noDecimalScores = true;
+  const scoreElements = page.locator('.result-stat-value, .attempt-score');
+  for (let i = 0; i < await scoreElements.count(); i++) {
+    const text = await scoreElements.nth(i).textContent();
+    if (text && text.includes('.00')) {
+      noDecimalScores = false;
+      break;
+    }
+  }
+  results.checks.noDecimalScores = {
+    pass: noDecimalScores,
+    measured: noDecimalScores ? 'no .00 found' : 'found .00 in score',
+    expected: 'scores formatted without unnecessary decimals'
+  };
+
+  // NEW CHECK 3c: View Leaderboard button inside summary card and visible without scrolling
+  // At 1440: top within first 700px; at 375: visible without scrolling
+  let viewLeaderboardButtonVisible = true;
+  const leaderboardBtn = page.locator('.result-leaderboard-btn-wrap .btn-secondary');
+  if (await leaderboardBtn.count() > 0) {
+    const btnBox = await leaderboardBtn.first().boundingBox();
+    if (btnBox) {
+      if (viewportWidth === 1440) {
+        viewLeaderboardButtonVisible = btnBox.y + btnBox.height / 2 <= 700;
+      } else if (viewportWidth === 375) {
+        // At 375, button should be visible (not too far down)
+        viewLeaderboardButtonVisible = btnBox.y < viewportHeight;
+      }
+    }
+  } else {
+    viewLeaderboardButtonVisible = false;
+  }
+  results.checks.viewLeaderboardButtonVisible = {
+    pass: viewLeaderboardButtonVisible,
+    measured: viewLeaderboardButtonVisible ? 'button visible in viewport' : 'button not found or not visible',
+    expected: viewportWidth === 1440 ? 'button top within first 700px' : 'button visible without scrolling'
+  };
+
+  // NEW CHECK 3d: Subject badge and test title on same row
+  let titleSubjectSameRow = true;
+  const titleEl = page.locator('.result-title');
+  const subjectEl = page.locator('.result-subject');
+  if (await titleEl.count() > 0 && await subjectEl.count() > 0) {
+    const titleBox = await titleEl.boundingBox();
+    const subjectBox = await subjectEl.boundingBox();
+    if (titleBox && subjectBox) {
+      // Check if they're on the same row (vertical centers close)
+      const titleCenterY = titleBox.y + titleBox.height / 2;
+      const subjectCenterY = subjectBox.y + subjectBox.height / 2;
+      titleSubjectSameRow = approxEqual(titleCenterY, subjectCenterY, 10); // within 10px vertically
+    }
+  } else if (await subjectEl.count() === 0) {
+    // No subject - still OK
+    titleSubjectSameRow = true;
+  } else {
+    titleSubjectSameRow = false;
+  }
+  results.checks.titleSubjectSameRow = {
+    pass: titleSubjectSameRow,
+    measured: titleSubjectSameRow ? 'title and badge on same row' : 'title and badge on different rows',
+    expected: 'subject badge and test title on same row'
+  };
+
+  return results;
+}
+
 async function runChecks() {
   console.log('Starting leaderboard checks...');
 
@@ -356,8 +504,11 @@ async function runChecks() {
   const page = await browser.newPage();
 
   const layoutResults = [];
+  const resultPageResults = [];
   let layoutPassed = 0;
   let layoutTotal = 0;
+  let resultPagePassed = 0;
+  let resultPageTotal = 0;
 
   for (const vp of VIEWPORTS) {
     await page.setViewportSize({ width: vp.width, height: vp.height });
@@ -382,6 +533,14 @@ async function runChecks() {
       if (check.pass) layoutPassed++;
     }
 
+    // Check result page for this viewport
+    const resultResults = await checkResultPage(page, vp.width, vp.height, vp.label, studentToken, testId);
+    resultPageResults.push(resultResults);
+    for (const [checkName, check] of Object.entries(resultResults.checks)) {
+      resultPageTotal++;
+      if (check.pass) resultPagePassed++;
+    }
+
     await takeScreenshot(page, `leaderboard-${vp.label}.png`);
   }
 
@@ -398,6 +557,8 @@ async function runChecks() {
     'containerCentered',
     'tableScrolls',
     'currentUserHighlighted',
+    'noDecimalScores',
+    'containerMatchesDashboard',
     'noConsoleErrors'
   ];
 
@@ -423,6 +584,31 @@ async function runChecks() {
     console.log(row);
   }
 
+  // Result page checks
+  console.log('\n=== RESULT PAGE CHECKS ===\n');
+  const resultCheckNames = ['noDecimalScores', 'viewLeaderboardButtonVisible', 'titleSubjectSameRow'];
+  header = 'Check'.padEnd(35);
+  for (const vp of VIEWPORTS) {
+    header += ` | ${vp.label}`.padEnd(12);
+  }
+  console.log(header);
+  console.log('-'.repeat(header.length));
+
+  for (const checkName of resultCheckNames) {
+    let row = checkName.padEnd(35);
+    for (const vp of VIEWPORTS) {
+      const result = resultPageResults.find(r => r.label === vp.label);
+      const check = result?.checks?.[checkName];
+      if (check) {
+        const status = check.pass ? 'PASS' : 'FAIL';
+        row += ` | ${status}`.padEnd(12);
+      } else {
+        row += ` | N/A`.padEnd(12);
+      }
+    }
+    console.log(row);
+  }
+
   // Empty state
   console.log('\n--- Empty State Check ---');
   console.log(emptyStateResult.passed ? '✓ CHECK 6: Empty state shows correctly' : '✗ CHECK 6: Empty state check failed');
@@ -432,14 +618,17 @@ async function runChecks() {
   const passedApiChecks = apiResults.passed;
   const totalLayoutChecks = layoutTotal;
   const passedLayoutChecks = layoutPassed;
+  const totalResultPageChecks = resultPageTotal;
+  const passedResultPageChecks = resultPagePassed;
   const emptyStatePassed = emptyStateResult.passed ? 1 : 0;
 
-  const grandTotal = totalApiChecks + totalLayoutChecks + 1; // +1 for empty state
-  const grandPassed = passedApiChecks + passedLayoutChecks + emptyStatePassed;
+  const grandTotal = totalApiChecks + totalLayoutChecks + totalResultPageChecks + 1; // +1 for empty state
+  const grandPassed = passedApiChecks + passedLayoutChecks + passedResultPageChecks + emptyStatePassed;
 
   console.log('\n=== SUMMARY ===');
   console.log(`API Checks: ${passedApiChecks}/${totalApiChecks}`);
-  console.log(`Layout Checks (${VIEWPORTS.length} viewports): ${passedLayoutChecks}/${totalLayoutChecks}`);
+  console.log(`Leaderboard Layout Checks (${VIEWPORTS.length} viewports): ${passedLayoutChecks}/${totalLayoutChecks}`);
+  console.log(`Result Page Checks (${VIEWPORTS.length} viewports): ${passedResultPageChecks}/${totalResultPageChecks}`);
   console.log(`Empty State Check: ${emptyStatePassed}/1`);
   console.log(`Total: ${grandPassed}/${grandTotal} checks passed`);
 

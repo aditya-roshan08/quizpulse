@@ -57,6 +57,12 @@ export default function Leaderboard() {
         return `${mins}:${secs.toString().padStart(2, '0')}`;
     };
 
+    // Helper: format score without unnecessary decimals (like Dashboard)
+    const formatScore = (score) => {
+        const num = Number(score);
+        return Number.isInteger(num) ? String(num) : num.toString();
+    };
+
     // Helper: get medal icon/color for rank
     const getMedal = (rank) => {
         if (rank === 1) return { icon: <Trophy className="icon-md text-gold" aria-hidden="true" />, label: 'Gold' };
@@ -169,7 +175,7 @@ export default function Leaderboard() {
                                                             </td>
                                                             <td className="score-cell">
                                                                 <span className={isMe ? 'current-user-score' : ''}>
-                                                                    {entry.score} / {entry.total_marks}
+                                                                    {formatScore(entry.score)} / {formatScore(entry.total_marks)}
                                                                 </span>
                                                             </td>
                                                             <td className="percentage-cell">
@@ -208,7 +214,7 @@ export default function Leaderboard() {
                                                     </div>
                                                 </div>
                                                 <div className="score-cell">
-                                                    <span className="current-user-score">{me.score} / {me.total_marks}</span>
+                                                    <span className="current-user-score">{formatScore(me.score)} / {formatScore(me.total_marks)}</span>
                                                 </div>
                                                 <div className="percentage-cell">
                                                     <span className={`percentage-badge ${me.percentage >= 60 ? 'success' : me.percentage >= 40 ? 'warning' : 'danger'} current-user-percentage`}>
