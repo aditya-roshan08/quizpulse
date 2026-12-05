@@ -8,6 +8,7 @@ import AdminDashboard from './pages/AdminDashboard';
 import ManageQuestions from './pages/ManageQuestions';
 import TestPage from './pages/TestPage';
 import ResultPage from './pages/ResultPage';
+import Leaderboard from './pages/Leaderboard';
 // Styles imported in main.jsx (theme.css)
 
 function App() {
@@ -44,6 +45,16 @@ function App() {
                     element={
                         <ProtectedRoute>
                             <ResultPage />
+                        </ProtectedRoute>
+                    }
+                />
+
+                {/* Protected student leaderboard page */}
+                <Route
+                    path="/leaderboard/:testId"
+                    element={
+                        <ProtectedRoute>
+                            <Leaderboard />
                         </ProtectedRoute>
                     }
                 />

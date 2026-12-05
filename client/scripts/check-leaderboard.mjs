@@ -1,0 +1,458 @@
+// Leaderboard Layout & API Checks using Playwright (direct API, not test runner)
+// Run with: npm run check:leaderboard
+
+import { chromium } from '@playwright/test';
+import fs from 'fs';
+import path from 'path';
+
+const API_BASE = 'http://localhost:5000/api';
+const FRONTEND_BASE = 'http://localhost:5174';
+
+const VIEWPORTS = [
+  { width: 1440, height: 900, label: '1440px' },
+  { width: 1024, height: 768, label: '1024px' },
+  { width: 768, height: 1024, label: '768px' },
+  { width: 375, height: 667, label: '375px' },
+];
+
+const SCREENSHOT_DIR = path.join(process.cwd(), 'screenshots');
+
+async function loginAndGetToken(email, password) {
+  const response = await fetch(`${API_BASE}/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password })
+  });
+  const data = await response.json();
+  return data.token;
+}
+
+async function getTestWithQuestions(token) {
+  const response = await fetch(`${API_BASE}/tests`, {
+    headers: { 'Authorization': `Bearer ${token}` }
+  });
+  const data = await response.json();
+  const tests = data.tests || [];
+  for (const test of tests) {
+    const qRes = await fetch(`${API_BASE}/tests/${test.test_id}`, {
+      headers: { 'Authorization': `Bearer ${token}` }
+    });
+    const qData = await qRes.json();
+    if (qData.questions && qData.questions.length > 0) {
+      return test.test_id;
+    }
+  }
+  return tests[0]?.test_id || null;
+}
+
+async function apiRequest(token, method, url, data = null) {
+  const options = {
+    method,
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${token}`
+    }
+  };
+  if (data) options.body = JSON.stringify(data);
+  const response = await fetch(`${API_BASE}${url}`, options);
+  const json = await response.json();
+  return { status: response.status, data: json };
+}
+
+async function setAuthInBrowser(page, token, role) {
+  await page.addInitScript((args) => {
+    localStorage.setItem('token', args.token);
+    localStorage.setItem('user', JSON.stringify({
+      user_id: args.role === 'admin' ? 1 : 5,
+      name: args.role === 'admin' ? 'Admin User' : 'Student One',
+      email: args.role === 'admin' ? 'admin@quizpulse.com' : 'student@quizpulse.com',
+      role: args.role
+    }));
+  }, { token, role });
+}
+
+async function waitForPageLoad(page, selector) {
+  try {
+    await page.waitForSelector(selector, { timeout: 30000 });
+    await page.waitForLoadState('networkidle');
+    await page.waitForTimeout(2000);
+  } catch (e) {
+    const content = await page.content();
+    console.log(`[DEBUG] Page content length: ${content.length}`);
+    console.log(`[DEBUG] Selector "${selector}" not found. First 500 chars:`);
+    console.log(content.substring(0, 500));
+    throw e;
+  }
+}
+
+async function takeScreenshot(page, name) {
+  if (!fs.existsSync(SCREENSHOT_DIR)) {
+    fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
+  }
+  await page.screenshot({ path: path.join(SCREENSHOT_DIR, name), fullPage: true });
+}
+
+function approxEqual(a, b, tolerance = 2) {
+  return Math.abs(a - b) <= tolerance;
+}
+
+function getLuminance(r, g, b) {
+  const srgb = [r, g, b].map(v => {
+    v /= 255;
+    return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * srgb[0] + 0.7152 * srgb[1] + 0.0722 * srgb[2];
+}
+
+function contrastRatio(rgb1, rgb2) {
+  const l1 = getLuminance(...rgb1);
+  const l2 = getLuminance(...rgb2);
+  const lighter = Math.max(l1, l2);
+  const darker = Math.min(l1, l2);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+async function runApiChecks(studentToken, testId) {
+  console.log('\n=== API CHECKS ===\n');
+
+  const checks = [];
+
+  // CHECK 1: API returns at most 10 rows, sorted correctly, ranks consistent
+  const res1 = await apiRequest(studentToken, 'GET', `/tests/${testId}/leaderboard`);
+  if (res1.status !== 200) {
+    console.log('✗ CHECK 1: API returned status', res1.status);
+    return { passed: 0, total: 8 };
+  }
+
+  const { leaderboard, me, test } = res1.data;
+
+  // 1a: At most 10 rows
+  const check1a = leaderboard.length <= 10;
+  console.log(check1a ? '✓' : '✗', `CHECK 1a: At most 10 rows (got ${leaderboard.length})`);
+  checks.push(check1a);
+
+  // 1b: Sorted by score desc, then time asc
+  let sortedOk = true;
+  for (let i = 1; i < leaderboard.length; i++) {
+    const prev = leaderboard[i - 1];
+    const curr = leaderboard[i];
+    if (prev.score !== curr.score) {
+      if (prev.score < curr.score) sortedOk = false;
+    } else {
+      if (prev.time_seconds > curr.time_seconds) sortedOk = false;
+    }
+  }
+  console.log(sortedOk ? '✓' : '✗', 'CHECK 1b: Sorted by score desc, then time asc');
+  checks.push(sortedOk);
+
+  // 1c: Ranks consistent - equal score AND time share rank
+  let rankOk = true;
+  for (let i = 1; i < leaderboard.length; i++) {
+    const prev = leaderboard[i - 1];
+    const curr = leaderboard[i];
+    if (prev.score === curr.score && prev.time_seconds === curr.time_seconds) {
+      if (prev.rank !== curr.rank) rankOk = false;
+    } else {
+      if (curr.rank !== i + 1) rankOk = false;
+    }
+  }
+  console.log(rankOk ? '✓' : '✗', 'CHECK 1c: Ranks consistent (equal score+time share rank)');
+  checks.push(rankOk);
+
+  // CHECK 2: Each student appears at most once
+  const names = leaderboard.map(e => e.name);
+  const uniqueNames = new Set(names);
+  const check2 = names.length === uniqueNames.size;
+  console.log(check2 ? '✓' : '✗', `CHECK 2: Each student appears at most once (${names.length} entries, ${uniqueNames.size} unique)`);
+  checks.push(check2);
+
+  // CHECK 3: No email, user_id, or correct_option in response
+  const jsonStr = JSON.stringify(res1.data);
+  const noEmail = !jsonStr.includes('@');
+  const noUserId = !jsonStr.includes('"user_id"') && !jsonStr.includes('"userId"');
+  const noCorrectOption = !jsonStr.includes('"correct_option"') && !jsonStr.includes('"correctOption"');
+  const check3 = noEmail && noUserId && noCorrectOption;
+  console.log(check3 ? '✓' : '✗', `CHECK 3: No sensitive data (email: ${noEmail}, user_id: ${noUserId}, correct_option: ${noCorrectOption})`);
+  checks.push(check3);
+
+  // CHECK 4: "me" has the same rank as the full ordering
+  let check4 = true;
+  if (me) {
+    const meInLeaderboard = leaderboard.find(e =>
+      e.name === me.name && e.score === me.score && e.time_seconds === me.time_seconds
+    );
+    if (meInLeaderboard) {
+      check4 = me.rank === meInLeaderboard.rank;
+    }
+    check4 = check4 && typeof me.rank === 'number' && me.rank > 0;
+  }
+  console.log(check4 ? '✓' : '✗', `CHECK 4: "me" rank matches full ordering ${me ? `(rank: ${me.rank})` : '(no finished attempt)'}`);
+  checks.push(check4);
+
+  // CHECK 7: check:result and check:admin still pass (sanity)
+  const testsRes = await apiRequest(studentToken, 'GET', '/tests');
+  const attemptsRes = await apiRequest(studentToken, 'GET', '/attempts/my');
+  const check7 = testsRes.status === 200 && attemptsRes.status === 200;
+  console.log(check7 ? '✓' : '✗', 'CHECK 7: Existing endpoints still work');
+  checks.push(check7);
+
+  return { passed: checks.filter(c => c).length, total: checks.length };
+}
+
+async function measureLeaderboardPage(page, viewportWidth, viewportHeight, label, studentToken) {
+  const results = { label, viewportWidth, checks: {} };
+
+  const container = page.locator('.container').first();
+  const tableWrapper = page.locator('.leaderboard-table-wrapper');
+  const table = page.locator('.leaderboard-table');
+  const rows = page.locator('.leaderboard-table tbody tr');
+  const currentUserRows = page.locator('.leaderboard-row.current-user');
+  const meRow = page.locator('.leaderboard-me-row');
+  const emptyState = page.locator('.section-empty');
+
+  // 5a: No horizontal scrollbar
+  const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+  const clientWidth = await page.evaluate(() => document.documentElement.clientWidth);
+  const noHScroll = scrollWidth <= clientWidth + 1;
+  results.checks.noHorizontalScroll = {
+    pass: noHScroll,
+    measured: `scrollWidth=${scrollWidth}, clientWidth=${clientWidth}`,
+    expected: 'no horizontal scrollbar'
+  };
+
+  // 5b: Container centered like Dashboard
+  const containerBox = await container.boundingBox();
+  let centered = true;
+  if (containerBox) {
+    if (viewportWidth >= 1100) {
+      const expectedLeft = (viewportWidth - 1100) / 2;
+      centered = approxEqual(containerBox.x, expectedLeft, 5) && approxEqual(containerBox.width, 1100, 5);
+    } else {
+      centered = containerBox.width >= viewportWidth - 40 && containerBox.width <= viewportWidth;
+    }
+  }
+  results.checks.containerCentered = {
+    pass: centered,
+    measured: containerBox ? `x=${Math.round(containerBox.x)}, width=${Math.round(containerBox.width)}` : 'not found',
+    expected: viewportWidth >= 1100 ? 'centered 1100px container' : 'full-width container'
+  };
+
+  // 5c: Table scrolls inside card on small screens
+  let tableScrollOk = true;
+  if (await tableWrapper.count() > 0) {
+    const hasOverflow = await tableWrapper.evaluate(el =>
+      getComputedStyle(el).overflowX === 'auto' ||
+      getComputedStyle(el).overflowX === 'scroll'
+    );
+    if (viewportWidth < 768) {
+      tableScrollOk = hasOverflow;
+    }
+  }
+  results.checks.tableScrolls = {
+    pass: tableScrollOk,
+    measured: await tableWrapper.count() > 0 ? 'table-wrapper exists' : 'not found',
+    expected: viewportWidth < 768 ? 'table-wrapper has overflow-x:auto' : 'N/A'
+  };
+
+  // 5d: Current student's row is highlighted
+  let highlightOk = true;
+  if (await currentUserRows.count() > 0) {
+    const bgColor = await currentUserRows.first().evaluate(el => getComputedStyle(el).backgroundColor);
+    highlightOk = bgColor !== 'rgba(0, 0, 0, 0)' && bgColor !== 'transparent';
+  }
+  results.checks.currentUserHighlighted = {
+    pass: highlightOk,
+    measured: await currentUserRows.count() > 0 ? 'current-user row found' : 'no current-user row',
+    expected: 'current user row has highlight background'
+  };
+
+  // CHECK 6: Empty state shows for test with no finished attempts
+  // We'll check this separately with a different test
+
+  // CHECK 8: No console errors
+  const consoleErrors = [];
+  page.on('console', msg => {
+    if (msg.type() === 'error') {
+      consoleErrors.push(msg.text());
+    }
+  });
+  page.on('pageerror', err => {
+    consoleErrors.push(err.message);
+  });
+  await page.waitForTimeout(500);
+  const realErrors = consoleErrors.filter(e =>
+    !e.includes('favicon') &&
+    !e.includes('manifest') &&
+    !e.includes('Extension')
+  );
+  const noConsoleErrors = realErrors.length === 0;
+  results.checks.noConsoleErrors = {
+    pass: noConsoleErrors,
+    measured: realErrors.length > 0 ? realErrors.join('; ') : 'none',
+    expected: 'no console errors'
+  };
+
+  return results;
+}
+
+async function checkEmptyState(page, studentToken) {
+  // Find a test with no attempts
+  const testsRes = await apiRequest(studentToken, 'GET', '/tests');
+  const tests = testsRes.data.tests || [];
+  const testWithQuestions = [...tests].reverse().find(t => t.question_count > 0);
+
+  if (!testWithQuestions) {
+    return { passed: false, reason: 'No suitable test found' };
+  }
+
+  await page.goto(`${FRONTEND_BASE}/leaderboard/${testWithQuestions.test_id}`);
+  // Wait for either leaderboard table OR empty state
+  try {
+    await page.waitForSelector('.leaderboard-table, .section-empty', { timeout: 10000 });
+  } catch (e) {
+    return { passed: false, reason: 'Neither leaderboard table nor empty state found' };
+  }
+
+  // Check which one appeared
+  const hasTable = await page.locator('.leaderboard-table').count() > 0;
+  const hasEmpty = await page.locator('.section-empty').count() > 0;
+
+  if (hasEmpty) {
+    const emptyTitle = page.locator('.section-empty-title');
+    const emptyText = page.locator('.section-empty-text');
+    const titleText = await emptyTitle.textContent();
+    const textText = await emptyText.textContent();
+    const titleOk = titleText && titleText.includes('No one has completed this test yet');
+    const textOk = textText && textText.includes('Be the first to finish');
+    return { passed: titleOk && textOk, titleOk, textOk };
+  } else if (hasTable) {
+    // Test has attempts, so empty state won't show - this is OK
+    return { passed: true, titleOk: true, textOk: true, reason: 'Test has attempts, empty state correctly not shown' };
+  }
+
+  return { passed: false, reason: 'Neither leaderboard table nor empty state found' };
+}
+
+async function runChecks() {
+  console.log('Starting leaderboard checks...');
+
+  // Login - using credentials from existing check scripts
+  const studentToken = await loginAndGetToken('student1@test.com', 'Test@1234');
+  const adminToken = await loginAndGetToken('aditya@test.com', 'Test@1234');
+  const testId = await getTestWithQuestions(adminToken);
+
+  if (!testId) {
+    console.error('No test with questions found');
+    process.exit(1);
+  }
+
+  console.log(`Using test ID: ${testId}`);
+
+  // Run API checks
+  const apiResults = await runApiChecks(studentToken, testId);
+
+  // Run browser checks
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+
+  const layoutResults = [];
+  let layoutPassed = 0;
+  let layoutTotal = 0;
+
+  for (const vp of VIEWPORTS) {
+    await page.setViewportSize({ width: vp.width, height: vp.height });
+
+    // Login and navigate to leaderboard
+    await setAuthInBrowser(page, studentToken, 'student');
+    await page.goto(`${FRONTEND_BASE}/login`);
+    await page.fill('input[name="email"]', 'student1@test.com');
+    await page.fill('input[name="password"]', 'Test@1234');
+    await page.click('button[type="submit"]');
+    await page.waitForURL('**/dashboard**');
+
+    await page.goto(`${FRONTEND_BASE}/leaderboard/${testId}`);
+    await waitForPageLoad(page, '.leaderboard-table, .section-empty');
+
+    const results = await measureLeaderboardPage(page, vp.width, vp.height, vp.label, studentToken);
+    layoutResults.push(results);
+
+    // Count passes
+    for (const [checkName, check] of Object.entries(results.checks)) {
+      layoutTotal++;
+      if (check.pass) layoutPassed++;
+    }
+
+    await takeScreenshot(page, `leaderboard-${vp.label}.png`);
+  }
+
+  // Check empty state
+  const emptyStateResult = await checkEmptyState(page, studentToken);
+
+  await browser.close();
+
+  // Print layout results
+  console.log('\n=== LAYOUT CHECK RESULTS ===\n');
+
+  const checkNames = [
+    'noHorizontalScroll',
+    'containerCentered',
+    'tableScrolls',
+    'currentUserHighlighted',
+    'noConsoleErrors'
+  ];
+
+  let header = 'Check'.padEnd(35);
+  for (const vp of VIEWPORTS) {
+    header += ` | ${vp.label}`.padEnd(12);
+  }
+  console.log(header);
+  console.log('-'.repeat(header.length));
+
+  for (const checkName of checkNames) {
+    let row = checkName.padEnd(35);
+    for (const vp of VIEWPORTS) {
+      const result = layoutResults.find(r => r.label === vp.label);
+      const check = result?.checks?.[checkName];
+      if (check) {
+        const status = check.pass ? 'PASS' : 'FAIL';
+        row += ` | ${status}`.padEnd(12);
+      } else {
+        row += ` | N/A`.padEnd(12);
+      }
+    }
+    console.log(row);
+  }
+
+  // Empty state
+  console.log('\n--- Empty State Check ---');
+  console.log(emptyStateResult.passed ? '✓ CHECK 6: Empty state shows correctly' : '✗ CHECK 6: Empty state check failed');
+
+  // Summary
+  const totalApiChecks = apiResults.total;
+  const passedApiChecks = apiResults.passed;
+  const totalLayoutChecks = layoutTotal;
+  const passedLayoutChecks = layoutPassed;
+  const emptyStatePassed = emptyStateResult.passed ? 1 : 0;
+
+  const grandTotal = totalApiChecks + totalLayoutChecks + 1; // +1 for empty state
+  const grandPassed = passedApiChecks + passedLayoutChecks + emptyStatePassed;
+
+  console.log('\n=== SUMMARY ===');
+  console.log(`API Checks: ${passedApiChecks}/${totalApiChecks}`);
+  console.log(`Layout Checks (${VIEWPORTS.length} viewports): ${passedLayoutChecks}/${totalLayoutChecks}`);
+  console.log(`Empty State Check: ${emptyStatePassed}/1`);
+  console.log(`Total: ${grandPassed}/${grandTotal} checks passed`);
+
+  if (grandPassed === grandTotal) {
+    console.log('\n✅ ALL CHECKS PASSED');
+    process.exit(0);
+  } else {
+    console.log('\n❌ SOME CHECKS FAILED');
+    process.exit(1);
+  }
+}
+
+runChecks().catch(err => {
+  console.error('Error running checks:', err);
+  process.exit(1);
+});

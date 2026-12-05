@@ -1,8 +1,9 @@
-// Test Routes: admin CRUD + public listing
+// Test Routes: admin CRUD + public listing + leaderboard
 const express = require('express');
 const router = express.Router({ mergeParams: true });
 const testController = require('../controllers/testController');
 const questionController = require('../controllers/questionController');
+const leaderboardController = require('../controllers/leaderboardController');
 const { verifyToken, isAdmin } = require('../middleware/authMiddleware');
 
 // GET /api/tests - any logged-in user can list tests
@@ -22,5 +23,8 @@ router.delete('/:id', verifyToken, isAdmin, testController.deleteTest);
 
 // POST /api/tests/:id/questions - admin only: add question to test
 router.post('/:id/questions', verifyToken, isAdmin, questionController.addQuestion);
+
+// GET /api/tests/:testId/leaderboard - any logged-in user (student or admin)
+router.get('/:testId/leaderboard', verifyToken, leaderboardController.getLeaderboard);
 
 module.exports = router;

@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api';
 import Navbar from '../components/Navbar';
-import { BookOpen, Clock, Award, FileText, ChevronDown, ChevronUp } from 'lucide-react';
+import { BookOpen, Clock, Award, FileText, ChevronDown, ChevronUp, Trophy } from 'lucide-react';
 
 export default function Dashboard() {
     const navigate = useNavigate();
@@ -224,20 +224,31 @@ export default function Dashboard() {
                                             </div>
                                         </div>
                                         <div className="test-card-footer">
-                                            {hasQuestions ? (
+                                            <div className="test-card-actions">
+                                                {hasQuestions ? (
+                                                    <button
+                                                        onClick={() => handleStartTest(test.test_id, qCount)}
+                                                        disabled={startingTest === test.test_id}
+                                                        className="btn btn-primary"
+                                                    >
+                                                        {startingTest === test.test_id ? 'Starting...' : 'Start Test'}
+                                                    </button>
+                                                ) : (
+                                                    // Single disabled button for 0 questions
+                                                    <button className="btn btn-secondary" disabled>
+                                                        No questions yet
+                                                    </button>
+                                                )}
+                                                {/* Leaderboard button - secondary style with trophy icon */}
                                                 <button
-                                                    onClick={() => handleStartTest(test.test_id, qCount)}
-                                                    disabled={startingTest === test.test_id}
-                                                    className="btn btn-primary"
+                                                    onClick={() => navigate(`/leaderboard/${test.test_id}`)}
+                                                    className="btn btn-secondary"
+                                                    aria-label={`View leaderboard for ${test.title}`}
                                                 >
-                                                    {startingTest === test.test_id ? 'Starting...' : 'Start Test'}
+                                                    <Trophy className="icon-sm mr-1" aria-hidden="true" />
+                                                    Leaderboard
                                                 </button>
-                                            ) : (
-                                                // Single disabled button for 0 questions
-                                                <button className="btn btn-secondary" disabled>
-                                                    No questions yet
-                                                </button>
-                                            )}
+                                            </div>
                                         </div>
                                     </article>
                                 );

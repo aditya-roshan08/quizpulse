@@ -1351,6 +1351,11 @@ select.input:focus {
 /* ============================
    Icon Sizes
    ============================ */
+.icon-xs {
+  width: 12px;
+  height: 12px;
+}
+
 .icon-sm {
   width: 16px;
   height: 16px;
@@ -2770,7 +2775,6 @@ select.input:focus {
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  flex-wrap: wrap;
   margin-bottom: var(--space-6);
 }
 
@@ -2779,6 +2783,17 @@ select.input:focus {
   font-weight: 700;
   color: var(--color-text);
   margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 1;
+  min-width: 0;
+}
+
+@media (max-width: 600px) {
+  .result-title {
+    font-size: 20px;
+  }
 }
 
 /* Stats Row: Percentage Ring + 4 Stat Cards */
@@ -3577,7 +3592,292 @@ select.input:focus {
   to { transform: rotate(360deg); }
 }
 
-/* Icon sizes */
-.icon-sm { width: 14px; height: 14px; }
-.icon-md { width: 20px; height: 20px; }
-.icon-lg { width: 24px; height: 24px; }
+/* ============================
+   Leaderboard Page
+   ============================ */
+.leaderboard-page {
+  min-height: 100vh;
+  background: var(--color-background);
+}
+
+.leaderboard-main {
+  padding: var(--space-6) 0;
+}
+
+.leaderboard-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-bottom: var(--space-6);
+}
+
+.leaderboard-title {
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--color-text);
+  margin: 0;
+}
+
+.leaderboard-subject {
+  flex-shrink: 0;
+}
+
+.leaderboard-card {
+  margin-bottom: var(--space-6);
+}
+
+.leaderboard-table-wrapper {
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--color-border);
+  overflow-x: auto; /* Allow horizontal scroll on small screens */
+}
+
+.leaderboard-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  min-width: 600px; /* Ensure table can scroll on mobile */
+}
+
+.leaderboard-table th,
+.leaderboard-table td {
+  padding: var(--space-4);
+  text-align: left;
+  border-bottom: 1px solid var(--color-border);
+  white-space: nowrap;
+}
+
+.leaderboard-table th {
+  background-color: var(--color-background);
+  font-weight: 600;
+  color: var(--color-text);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.leaderboard-table tbody tr {
+  transition: background-color var(--transition-fast);
+}
+
+.leaderboard-table tbody tr:hover {
+  background-color: var(--color-background);
+}
+
+.leaderboard-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+/* Current user row highlight */
+.leaderboard-row.current-user {
+  background-color: var(--color-primary-light) !important;
+}
+
+.leaderboard-row.current-user:hover {
+  background-color: var(--color-primary-light) !important;
+}
+
+.leaderboard-row.current-user td {
+  border-bottom-color: var(--color-primary);
+}
+
+/* Medal colors */
+.text-gold { color: #d4a817; }
+.text-silver { color: #c0c0c0; }
+.text-bronze { color: #cd7f32; }
+
+/* Rank display */
+.rank-cell {
+  width: 60px;
+  text-align: center;
+}
+
+.rank-number {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-full);
+  background: var(--color-background);
+  color: var(--color-text-muted);
+  font-weight: 600;
+  font-size: 13px;
+  border: 1px solid var(--color-border);
+}
+
+/* Student cell */
+.student-cell {
+  min-width: 200px;
+}
+
+.student-info {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.student-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--color-primary-light);
+  color: var(--color-primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.student-name {
+  font-weight: 500;
+  color: var(--color-text);
+}
+
+.current-user-name {
+  font-weight: 600;
+  color: var(--color-primary-dark);
+}
+
+/* You badge */
+.you-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--space-1) var(--space-2);
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  border-radius: var(--radius-full);
+  background: var(--color-primary);
+  color: white;
+}
+
+/* Score cell */
+.score-cell {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--color-text);
+}
+
+.current-user-score {
+  font-weight: 700;
+  color: var(--color-primary-dark);
+}
+
+/* Percentage cell */
+.percentage-cell {
+  min-width: 100px;
+}
+
+.current-user-percentage {
+  font-weight: 700;
+}
+
+/* Time cell */
+.time-cell {
+  min-width: 100px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--color-text-muted);
+}
+
+.current-user-time {
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.time-icon {
+  flex-shrink: 0;
+  margin-right: var(--space-1);
+}
+
+/* Leaderboard separator for "me" row outside top 10 */
+.leaderboard-me-section {
+  margin-top: var(--space-2);
+}
+
+.leaderboard-separator {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin: var(--space-3) 0;
+  color: var(--color-text-muted);
+  font-size: 13px;
+}
+
+.leaderboard-separator::before,
+.leaderboard-separator::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--color-border);
+}
+
+.leaderboard-separator span {
+  padding: 0 var(--space-3);
+  background: var(--color-surface);
+}
+
+.leaderboard-me-row {
+  display: grid;
+  grid-template-columns: 60px 1fr repeat(3, minmax(80px, 120px));
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-primary-light);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-primary);
+  align-items: center;
+}
+
+.leaderboard-me-row.current-user {
+  background: var(--color-primary-light);
+}
+
+.leaderboard-me-row.no-attempt {
+  background: var(--color-background);
+  border-color: var(--color-border);
+}
+
+/* Leaderboard footer */
+.leaderboard-footer {
+  text-align: center;
+  padding-top: var(--space-4);
+}
+
+/* Responsive */
+@media (max-width: 900px) {
+  .leaderboard-me-row {
+    grid-template-columns: 60px 1fr;
+    grid-template-rows: auto auto auto;
+    gap: var(--space-2);
+  }
+
+  .leaderboard-me-row .rank-cell {
+    grid-row: 1 / 4;
+  }
+}
+
+@media (max-width: 600px) {
+  .leaderboard-header {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .leaderboard-me-row {
+    grid-template-columns: 1fr;
+    text-align: center;
+  }
+
+  .leaderboard-me-row .rank-cell {
+    grid-row: auto;
+    justify-self: center;
+  }
+
+  .student-info {
+    justify-content: center;
+  }
+}

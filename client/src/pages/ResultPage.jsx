@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import api from '../api';
 import Navbar from '../components/Navbar';
-import { Check, X, Circle, ArrowLeft, RotateCcw, Filter } from 'lucide-react';
+import { Check, X, Circle, ArrowLeft, RotateCcw, Filter, Trophy } from 'lucide-react';
 
 export default function ResultPage() {
     const { attemptId } = useParams();
@@ -408,6 +408,13 @@ export default function ResultPage() {
                             >
                                 <RotateCcw className="icon-sm mr-2" aria-hidden="true" />
                                 Retake Test
+                            </button>
+                            <button
+                                onClick={() => navigate(`/leaderboard/${result.test_id}`)}
+                                className="btn btn-secondary"
+                            >
+                                <Trophy className="icon-sm mr-2" aria-hidden="true" />
+                                Leaderboard
                             </button>
                             <button
                                 onClick={handleBackToDashboard}
