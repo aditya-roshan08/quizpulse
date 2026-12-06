@@ -217,36 +217,92 @@ async function measureLeaderboardPage(page, viewportWidth, viewportHeight, label
   };
 
   // NEW CHECK 3b: At 1440 and 1024, leaderboard container has same width and left offset as Dashboard container (within 2px)
+  // Also check dashboard test card buttons at all viewports
   let containerMatchesDashboard = true;
-  if (viewportWidth === 1440 || viewportWidth === 1024) {
-    // Get dashboard container measurements from baseline
-    const dashboardRes = await apiRequest(studentToken, 'GET', '/tests');
-    const tests = dashboardRes.data.tests || [];
-    const testWithQuestions = tests.find(t => t.question_count > 0);
+  let dashboardButtonGapOk = true;
+  let dashboardButtonHeightOk = true;
+  let dashboardButtonNoOverflow = true;
 
-    if (testWithQuestions) {
-      // Navigate to dashboard to measure its container
-      await page.goto(`${FRONTEND_BASE}/dashboard`);
-      await waitForPageLoad(page, '.dashboard-main');
-      const dashContainer = page.locator('.container').first();
-      const dashBox = await dashContainer.boundingBox();
+  // Check dashboard at all viewports for button spacing
+  const dashboardRes = await apiRequest(studentToken, 'GET', '/tests');
+  const tests = dashboardRes.data.tests || [];
+  const testWithQuestions = tests.find(t => t.question_count > 0);
 
-      // Go back to leaderboard
-      await page.goto(`${FRONTEND_BASE}/leaderboard/${testWithQuestions.test_id}`);
-      await waitForPageLoad(page, '.leaderboard-table, .section-empty');
+  if (testWithQuestions) {
+    // Navigate to dashboard to measure its container and check buttons
+    await page.goto(`${FRONTEND_BASE}/dashboard`);
+    await waitForPageLoad(page, '.dashboard-main');
+    const dashContainer = page.locator('.container').first();
+    const dashBox = await dashContainer.boundingBox();
 
-      const lbContainerBox = await container.boundingBox();
-      if (dashBox && lbContainerBox) {
-        const widthMatch = approxEqual(dashBox.width, lbContainerBox.width, 2);
-        const leftMatch = approxEqual(dashBox.x, lbContainerBox.x, 2);
-        containerMatchesDashboard = widthMatch && leftMatch;
+    // Check test card buttons on dashboard
+    const testCards = page.locator('.test-card');
+    const cardCount = await testCards.count();
+
+    for (let i = 0; i < cardCount; i++) {
+      const card = testCards.nth(i);
+      const footer = card.locator('.test-card-footer');
+      const buttons = footer.locator('.btn');
+      const buttonCount = await buttons.count();
+
+      if (buttonCount >= 2) {
+        const btn1 = buttons.nth(0);
+        const btn2 = buttons.nth(1);
+        const btn1Box = await btn1.boundingBox();
+        const btn2Box = await btn2.boundingBox();
+        const footerBox = await footer.boundingBox();
+        const cardBox = await card.boundingBox();
+
+        if (btn1Box && btn2Box) {
+          // Check horizontal gap >= 8px
+          const gap = btn2Box.x - (btn1Box.x + btn1Box.width);
+          console.log(`[DEBUG] Card ${i}: btn1 x=${Math.round(btn1Box.x)} w=${Math.round(btn1Box.width)}, btn2 x=${Math.round(btn2Box.x)}, gap=${Math.round(gap)}`);
+          if (gap < 8) dashboardButtonGapOk = false;
+
+          // Check equal heights (within 2px)
+          const heightDiff = Math.abs(btn1Box.height - btn2Box.height);
+          console.log(`[DEBUG] Card ${i}: btn1 h=${Math.round(btn1Box.height)}, btn2 h=${Math.round(btn2Box.height)}, diff=${Math.round(heightDiff)}`);
+          if (heightDiff > 2) dashboardButtonHeightOk = false;
+
+          // Check no overflow (buttons within card)
+          if (cardBox && (btn1Box.x < cardBox.x - 1 || btn1Box.x + btn1Box.width > cardBox.x + cardBox.width + 1 ||
+              btn2Box.x < cardBox.x - 1 || btn2Box.x + btn2Box.width > cardBox.x + cardBox.width + 1)) {
+            dashboardButtonNoOverflow = false;
+          }
+        }
       }
+    }
+
+    // Go back to leaderboard
+    await page.goto(`${FRONTEND_BASE}/leaderboard/${testWithQuestions.test_id}`);
+    await waitForPageLoad(page, '.leaderboard-table, .section-empty');
+
+    const lbContainerBox = await container.boundingBox();
+    if (dashBox && lbContainerBox) {
+      const widthMatch = approxEqual(dashBox.width, lbContainerBox.width, 2);
+      const leftMatch = approxEqual(dashBox.x, lbContainerBox.x, 2);
+      containerMatchesDashboard = widthMatch && leftMatch;
     }
   }
   results.checks.containerMatchesDashboard = {
     pass: viewportWidth === 1440 || viewportWidth === 1024 ? containerMatchesDashboard : true,
     measured: containerMatchesDashboard ? 'matches dashboard' : 'differs from dashboard',
     expected: 'same width and left offset as Dashboard container (within 2px)'
+  };
+  results.checks.dashboardButtonGap = {
+    pass: dashboardButtonGapOk,
+    measured: dashboardButtonGapOk ? 'gap >= 8px' : 'gap < 8px',
+    expected: 'test card buttons have horizontal gap >= 8px'
+  };
+  results.checks.dashboardButtonHeight = {
+    pass: dashboardButtonHeightOk,
+    measured: dashboardButtonHeightOk ? 'equal heights' : 'heights differ > 2px',
+    expected: 'test card buttons have equal heights (within 2px)'
+  };
+  results.checks.dashboardButtonNoOverflow = {
+    pass: dashboardButtonNoOverflow,
+    measured: dashboardButtonNoOverflow ? 'no overflow' : 'button overflows card',
+    expected: 'test card buttons do not overflow their card'
   };
 
   // NEW CHECK 4d: Back to Dashboard icon is a left arrow (not chevron down)
@@ -296,6 +352,41 @@ async function measureLeaderboardPage(page, viewportWidth, viewportHeight, label
     pass: noConsoleErrors,
     measured: realErrors.length > 0 ? realErrors.join('; ') : 'none',
     expected: 'no console errors'
+  };
+
+  // NEW CHECK: Empty state alignment (icon, title, text centered column)
+  // Check if empty state is visible
+  const hasEmptyState = await emptyState.count() > 0;
+  let emptyStateTitleCentered = true;
+  let emptyStateTextCentered = true;
+  let emptyStateVerticalGapOk = true;
+
+  if (hasEmptyState) {
+    const emptyTitle = page.locator('.section-empty-title');
+    const emptyText = page.locator('.section-empty-text');
+    const titleBox = await emptyTitle.boundingBox();
+    const textBox = await emptyText.boundingBox();
+
+    if (titleBox && textBox) {
+      // Horizontal center alignment: text center within 6px of title center
+      const titleCenterX = titleBox.x + titleBox.width / 2;
+      const textCenterX = textBox.x + textBox.width / 2;
+      emptyStateTitleCentered = Math.abs(titleCenterX - textCenterX) <= 6;
+
+      // Vertical gap between title bottom and text top: 0-24px
+      const verticalGap = textBox.y - (titleBox.y + titleBox.height);
+      emptyStateVerticalGapOk = verticalGap >= 0 && verticalGap <= 24;
+    }
+  }
+  results.checks.emptyStateTitleCentered = {
+    pass: !hasEmptyState || emptyStateTitleCentered,
+    measured: hasEmptyState ? (emptyStateTitleCentered ? 'centered within 6px' : 'NOT centered') : 'N/A (no empty state)',
+    expected: 'empty state text horizontally centered with title (within 6px)'
+  };
+  results.checks.emptyStateVerticalGap = {
+    pass: !hasEmptyState || emptyStateVerticalGapOk,
+    measured: hasEmptyState ? (emptyStateVerticalGapOk ? 'gap 0-24px' : 'gap out of range') : 'N/A (no empty state)',
+    expected: 'vertical gap between title and text 0-24px'
   };
 
   return results;
@@ -561,7 +652,12 @@ async function runChecks() {
     'noDecimalScores',
     'containerMatchesDashboard',
     'backButtonIconIsLeftArrow',
-    'noConsoleErrors'
+    'noConsoleErrors',
+    'emptyStateTitleCentered',
+    'emptyStateVerticalGap',
+    'dashboardButtonGap',
+    'dashboardButtonHeight',
+    'dashboardButtonNoOverflow'
   ];
 
   let header = 'Check'.padEnd(35);

@@ -224,31 +224,29 @@ export default function Dashboard() {
                                             </div>
                                         </div>
                                         <div className="test-card-footer">
-                                            <div className="test-card-actions">
-                                                {hasQuestions ? (
-                                                    <button
-                                                        onClick={() => handleStartTest(test.test_id, qCount)}
-                                                        disabled={startingTest === test.test_id}
-                                                        className="btn btn-primary"
-                                                    >
-                                                        {startingTest === test.test_id ? 'Starting...' : 'Start Test'}
-                                                    </button>
-                                                ) : (
-                                                    // Single disabled button for 0 questions
-                                                    <button className="btn btn-secondary" disabled>
-                                                        No questions yet
-                                                    </button>
-                                                )}
-                                                {/* Leaderboard button - secondary style with trophy icon */}
+                                            {hasQuestions ? (
                                                 <button
-                                                    onClick={() => navigate(`/leaderboard/${test.test_id}`)}
-                                                    className="btn btn-secondary"
-                                                    aria-label={`View leaderboard for ${test.title}`}
+                                                    onClick={() => handleStartTest(test.test_id, qCount)}
+                                                    disabled={startingTest === test.test_id}
+                                                    className="btn btn-primary"
                                                 >
-                                                    <Trophy className="icon-sm mr-1" aria-hidden="true" />
-                                                    Leaderboard
+                                                    {startingTest === test.test_id ? 'Starting...' : 'Start Test'}
                                                 </button>
-                                            </div>
+                                            ) : (
+                                                // Single disabled button for 0 questions
+                                                <button className="btn btn-secondary" disabled>
+                                                    No questions yet
+                                                </button>
+                                            )}
+                                            {/* Leaderboard button - secondary style with trophy icon */}
+                                            <button
+                                                onClick={() => navigate(`/leaderboard/${test.test_id}`)}
+                                                className="btn btn-secondary"
+                                                aria-label={`View leaderboard for ${test.title}`}
+                                            >
+                                                <Trophy className="icon-sm mr-1" aria-hidden="true" />
+                                                Leaderboard
+                                            </button>
                                         </div>
                                     </article>
                                 );
