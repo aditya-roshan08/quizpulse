@@ -2,7 +2,7 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import api from '../api';
-import { Clock, Flag, Check, ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { Clock, Flag, Check, ChevronLeft, ChevronRight, X, AlertTriangle } from 'lucide-react';
 
 export default function TestPage() {
     const { attemptId } = useParams();
@@ -30,6 +30,15 @@ export default function TestPage() {
     // Submit confirmation modal
     const [showSubmitModal, setShowSubmitModal] = useState(false);
 
+    // Tab-switch warning states
+    const [focusEventCount, setFocusEventCount] = useState(0);
+    const [showFocusModal, setShowFocusModal] = useState(false);
+    const focusModalCountRef = useRef(0); // Track which warning number we're on
+    const awayStartRef = useRef(null);    // Timestamp when away episode started
+    const isAwayRef = useRef(false);      // Whether we're currently in an away episode
+    const hasWarnedRef = useRef(false);   // Whether we've already warned for current episode
+    const episodeSourceRef = useRef(null); // 'visibility' | 'blur' | null - which event started current episode
+
     // Auto-submit when timer reaches 0 (defined early so timer effect can use it)
     const handleAutoSubmit = useCallback(async () => {
         if (submitted) return; // Already submitted
@@ -51,6 +60,118 @@ export default function TestPage() {
             navigate(`/result/${attemptId}`);
         }
     }, [attemptId, navigate, submitted]);
+
+    // Tab-switch warning: send event to server and show modal
+    const handleFocusEvent = useCallback(async (awaySeconds) => {
+        if (awaySeconds < 1) return; // Ignore episodes shorter than 1 second
+
+        try {
+            const res = await api.post(`/attempts/${attemptId}/events`, {
+                type: 'left_page',
+                away_seconds: awaySeconds
+            });
+            // Update count from server response
+            setFocusEventCount(res.data.count);
+        } catch (err) {
+            console.error('Failed to record focus event:', err);
+        }
+    }, [attemptId]);
+
+    // Handle visibility change (tab switch, minimize, etc.) - PRIMARY detector
+    const handleVisibilityChange = useCallback(() => {
+        // Don't track if: submit modal open, auto-submit overlay showing, submitting, or finished
+        if (showSubmitModal || autoSubmittedRef.current || submitted || secondsRemaining === null || secondsRemaining <= 0) {
+            return;
+        }
+
+        const now = Date.now();
+
+        if (document.hidden) {
+            // Page became hidden - start away episode (only if not already tracking from blur)
+            if (!isAwayRef.current && episodeSourceRef.current !== 'blur') {
+                isAwayRef.current = true;
+                awayStartRef.current = now;
+                hasWarnedRef.current = false;
+                episodeSourceRef.current = 'visibility';
+            }
+        } else {
+            // Page became visible - end away episode if we were away (and we started it)
+            if (isAwayRef.current && awayStartRef.current && episodeSourceRef.current === 'visibility') {
+                const awayMs = now - awayStartRef.current;
+                const awaySeconds = Math.floor(awayMs / 1000); // Use floor so <1000ms = 0 seconds
+                isAwayRef.current = false;
+                awayStartRef.current = null;
+                episodeSourceRef.current = null;
+
+                if (awaySeconds >= 1 && !hasWarnedRef.current) {
+                    hasWarnedRef.current = true;
+                    handleFocusEvent(awaySeconds);
+                    // Increment local count for modal display
+                    focusModalCountRef.current += 1;
+                    setShowFocusModal(true);
+                }
+            }
+        }
+    }, [showSubmitModal, submitted, secondsRemaining, handleFocusEvent]);
+
+    // Handle window blur/focus (BACKUP detector - only used if visibilitychange didn't fire)
+    const handleBlur = useCallback(() => {
+        // Don't track if: submit modal open, auto-submit overlay showing, submitting, or finished
+        if (showSubmitModal || autoSubmittedRef.current || submitted || secondsRemaining === null || secondsRemaining <= 0) {
+            return;
+        }
+
+        const now = Date.now();
+
+        // Only start if not already away AND visibilitychange isn't tracking
+        if (!isAwayRef.current && episodeSourceRef.current !== 'visibility') {
+            isAwayRef.current = true;
+            awayStartRef.current = now;
+            hasWarnedRef.current = false;
+            episodeSourceRef.current = 'blur';
+        }
+    }, [showSubmitModal, submitted, secondsRemaining]);
+
+    const handleFocus = useCallback(() => {
+        // Don't track if: submit modal open, auto-submit overlay showing, submitting, or finished
+        if (showSubmitModal || autoSubmittedRef.current || submitted || secondsRemaining === null || secondsRemaining <= 0) {
+            return;
+        }
+
+        const now = Date.now();
+
+        // Only end if we started this episode via blur
+        if (isAwayRef.current && awayStartRef.current && episodeSourceRef.current === 'blur') {
+            const awayMs = now - awayStartRef.current;
+            const awaySeconds = Math.floor(awayMs / 1000); // Use floor so <1000ms = 0 seconds
+            isAwayRef.current = false;
+            awayStartRef.current = null;
+            episodeSourceRef.current = null;
+
+            if (awaySeconds >= 1 && !hasWarnedRef.current) {
+                hasWarnedRef.current = true;
+                handleFocusEvent(awaySeconds);
+                focusModalCountRef.current += 1;
+                setShowFocusModal(true);
+            }
+        }
+    }, [showSubmitModal, submitted, secondsRemaining, handleFocusEvent]);
+
+    // Attach/detach focus/blur and visibilitychange listeners
+    useEffect(() => {
+        if (secondsRemaining === null) return; // Not loaded yet
+
+        // Add event listeners
+        document.addEventListener('visibilitychange', handleVisibilityChange);
+        window.addEventListener('blur', handleBlur);
+        window.addEventListener('focus', handleFocus);
+
+        return () => {
+            document.removeEventListener('visibilitychange', handleVisibilityChange);
+            window.removeEventListener('blur', handleBlur);
+            window.removeEventListener('focus', handleFocus);
+        };
+    }, [secondsRemaining, handleVisibilityChange, handleBlur, handleFocus]);
 
     // Fetch attempt details (includes questions + saved answers) on mount
     useEffect(() => {
@@ -475,6 +596,13 @@ export default function TestPage() {
                     <div className="test-topbar-left">
                         <h1 className="test-topbar-title">{data.test_title}</h1>
                         <span className="badge badge-primary test-topbar-subject">{data.subject}</span>
+                        {/* Focus event badge - shows after first warning */}
+                        {focusEventCount > 0 && (
+                            <span className="badge badge-warning test-focus-badge ml-2" role="status" aria-live="polite">
+                                <AlertTriangle className="icon-xs mr-1" aria-hidden="true" />
+                                Left page: {focusEventCount} time{focusEventCount > 1 ? 's' : ''}
+                            </span>
+                        )}
                     </div>
                     <div className="test-topbar-right">
                         <div className={`timer-pill ${timerPillClass}`} role="timer" aria-live="polite" aria-label={`Time remaining: ${formatTime(secondsRemaining)}`}>
@@ -701,6 +829,28 @@ export default function TestPage() {
                             </button>
                             <button onClick={() => { setShowSubmitModal(false); handleSubmit(); }} className="btn btn-primary" disabled={submitted}>
                                 {submitted ? 'Submitting...' : 'Yes, Submit'}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Focus Warning Modal */}
+            {showFocusModal && (
+                <div className="modal-overlay" onClick={() => setShowFocusModal(false)} role="dialog" aria-modal="true" aria-labelledby="focus-modal-title">
+                    <div className="modal" onClick={e => e.stopPropagation()}>
+                        <div className="modal-icon warning" aria-hidden="true">
+                            <AlertTriangle className="icon-lg" />
+                        </div>
+                        <h3 id="focus-modal-title">You left the test page</h3>
+                        {focusModalCountRef.current <= 3 ? (
+                            <p className="modal-text">Warning {focusModalCountRef.current} of 3. Leaving the test page is recorded and can be reviewed by your teacher.</p>
+                        ) : (
+                            <p className="modal-text">Warning {focusModalCountRef.current}: leaving the test page again is recorded.</p>
+                        )}
+                        <div className="modal-actions">
+                            <button onClick={() => setShowFocusModal(false)} className="btn btn-primary">
+                                OK, continue
                             </button>
                         </div>
                     </div>

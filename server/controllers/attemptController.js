@@ -600,6 +600,12 @@ exports.getResult = async (req, res) => {
                 };
             });
 
+            // Get focus events count
+            const [focusEvents] = await pool.query(
+                'SELECT COUNT(*) as count FROM attempt_events WHERE attempt_id = ?',
+                [attemptId]
+            );
+
             return res.json({
                 attempt_id: attempt.attempt_id,
                 test_id: attempt.test_id, // include test_id for leaderboard link
@@ -613,6 +619,7 @@ exports.getResult = async (req, res) => {
                 start_time: attempt.start_time,
                 end_time: finalized.end_time,
                 duration_min: attempt.duration_min,
+                focus_events: focusEvents[0].count,
                 review
             });
         }
@@ -662,6 +669,12 @@ exports.getResult = async (req, res) => {
             };
         });
 
+        // Get focus events count
+        const [focusEvents] = await pool.query(
+            'SELECT COUNT(*) as count FROM attempt_events WHERE attempt_id = ?',
+            [attemptId]
+        );
+
         res.json({
             attempt_id: attempt.attempt_id,
             test_id: attempt.test_id, // include test_id for leaderboard link
@@ -675,6 +688,7 @@ exports.getResult = async (req, res) => {
             start_time: attempt.start_time,
             end_time: attempt.end_time,
             duration_min: attempt.duration_min,
+            focus_events: focusEvents[0].count,
             review
         });
     } catch (err) {
@@ -713,6 +727,96 @@ exports.getMyAttempts = async (req, res) => {
         res.json(result);
     } catch (err) {
         console.error('Get my attempts error:', err);
+        res.status(500).json({ message: 'Server error' });
+    }
+};
+
+// POST /api/attempts/:attemptId/events (logged-in student)
+// Body: { type: "left_page", away_seconds: <integer> }
+// - Check attempt belongs to user (403 if not)
+// - Check attempt not finished and deadline not passed (400)
+// - Validate type is "left_page" (400)
+// - Validate away_seconds is integer 1-3600 (400)
+// - Cap 100 events per attempt (429 after that)
+// - Insert event and return total count for this attempt
+exports.recordEvent = async (req, res) => {
+    try {
+        const { attemptId } = req.params;
+        const { type, away_seconds } = req.body;
+        const user_id = req.user.user_id;
+
+        // Validate input
+        if (type !== 'left_page') {
+            return res.status(400).json({ message: 'Invalid event type. Only "left_page" is allowed.' });
+        }
+
+        const awaySecs = Number(away_seconds);
+        if (!Number.isInteger(awaySecs) || awaySecs < 1 || awaySecs > 3600) {
+            return res.status(400).json({ message: 'away_seconds must be an integer between 1 and 3600' });
+        }
+
+        // Get attempt with test info
+        const [attempts] = await pool.query(
+            `SELECT a.attempt_id, a.user_id, a.test_id, a.start_time, a.end_time, a.score, t.duration_min
+             FROM attempts a
+             JOIN tests t ON t.test_id = a.test_id
+             WHERE a.attempt_id = ?`,
+            [attemptId]
+        );
+
+        if (attempts.length === 0) {
+            return res.status(404).json({ message: 'Attempt not found' });
+        }
+
+        const attempt = attempts[0];
+
+        // Check ownership
+        if (attempt.user_id !== user_id) {
+            return res.status(403).json({ message: 'Not authorized to record events for this attempt' });
+        }
+
+        // Check if attempt is already finished
+        if (attempt.end_time) {
+            return res.status(400).json({ message: 'Cannot record events for a finished attempt' });
+        }
+
+        // Check if deadline has passed (using SQL time math)
+        const [timeCheck] = await pool.query(
+            `SELECT CASE WHEN NOW() >= DATE_ADD(a.start_time, INTERVAL t.duration_min MINUTE) THEN 1 ELSE 0 END as deadline_passed
+             FROM attempts a JOIN tests t ON t.test_id = a.test_id
+             WHERE a.attempt_id = ?`,
+            [attemptId]
+        );
+
+        if (timeCheck[0].deadline_passed === 1) {
+            return res.status(400).json({ message: 'Time has expired for this attempt', time_expired: true });
+        }
+
+        // Check event count cap (100 events per attempt)
+        const [eventCount] = await pool.query(
+            'SELECT COUNT(*) as count FROM attempt_events WHERE attempt_id = ?',
+            [attemptId]
+        );
+
+        if (eventCount[0].count >= 100) {
+            return res.status(429).json({ message: 'Maximum number of events (100) reached for this attempt' });
+        }
+
+        // Insert the event
+        await pool.query(
+            'INSERT INTO attempt_events (attempt_id, event_type, away_seconds) VALUES (?, ?, ?)',
+            [attemptId, type, awaySecs]
+        );
+
+        // Get updated total count
+        const [updatedCount] = await pool.query(
+            'SELECT COUNT(*) as count FROM attempt_events WHERE attempt_id = ?',
+            [attemptId]
+        );
+
+        res.json({ count: updatedCount[0].count });
+    } catch (err) {
+        console.error('Record event error:', err);
         res.status(500).json({ message: 'Server error' });
     }
 };

@@ -62,3 +62,14 @@ CREATE TABLE IF NOT EXISTS answers (
     FOREIGN KEY (q_id) REFERENCES questions(q_id) ON DELETE CASCADE,
     UNIQUE KEY uq_attempt_question (attempt_id, q_id)
 );
+
+-- Attempt Events table (for tracking tab switches / page leaves)
+CREATE TABLE IF NOT EXISTS attempt_events (
+    event_id INT AUTO_INCREMENT PRIMARY KEY,
+    attempt_id INT NOT NULL,
+    event_type ENUM('left_page') NOT NULL,
+    away_seconds INT NOT NULL,
+    occurred_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (attempt_id) REFERENCES attempts(attempt_id) ON DELETE CASCADE,
+    INDEX idx_attempt_events_attempt (attempt_id)
+);

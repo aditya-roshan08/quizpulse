@@ -1487,6 +1487,40 @@ select.input:focus {
   margin-top: 0;
 }
 
+/* Modal icon styles for focus warning */
+.modal-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border-radius: var(--radius-full);
+  margin: 0 auto var(--space-4);
+}
+
+.modal-icon.warning {
+  background-color: var(--color-warning-bg);
+  color: var(--color-warning-text);
+}
+
+/* Focus event badge in top bar */
+.test-focus-badge {
+  display: inline-flex;
+  align-items: center;
+  font-size: 12px;
+  animation: pulse 2s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.7; }
+}
+
+.icon-xs {
+  width: 12px;
+  height: 12px;
+}
+
 /* ============================
    Responsive Grid for Dashboard
    ============================ */
@@ -3148,6 +3182,21 @@ select.input:focus {
   margin-top: 2px;
   text-transform: uppercase;
   letter-spacing: 0.5px;
+}
+
+/* Focus Events Notice */
+.result-focus-notice {
+  margin-top: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  border-radius: var(--radius-md);
+  font-size: 14px;
+  line-height: 1.5;
+  background-color: var(--color-warning-bg);
+  color: var(--color-warning-text);
+  border: 1px solid #fde68a;
 }
 
 /* Review Section */

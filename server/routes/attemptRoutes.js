@@ -25,4 +25,7 @@ router.post('/:attemptId/submit', attemptController.submitAttempt);
 // GET /api/attempts/:attemptId/result - get result for finished attempt (student only)
 router.get('/:attemptId/result', attemptController.getResult);
 
+// POST /api/attempts/:attemptId/events - record focus events (student only)
+router.post('/:attemptId/events', attemptController.recordEvent);
+
 module.exports = router;

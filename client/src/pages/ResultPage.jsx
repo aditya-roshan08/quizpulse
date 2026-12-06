@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import api from '../api';
 import Navbar from '../components/Navbar';
-import { Check, X, Circle, ArrowLeft, RotateCcw, Filter, Trophy, Award } from 'lucide-react';
+import { Check, X, Circle, ArrowLeft, RotateCcw, Filter, Trophy, Award, AlertTriangle } from 'lucide-react';
 
 export default function ResultPage() {
     const { attemptId } = useParams();
@@ -283,6 +283,14 @@ export default function ResultPage() {
                             </div>
                         </div>
                     </section>
+
+                    {/* Focus Events Notice */}
+                    {result.focus_events && result.focus_events > 0 && (
+                        <div className="alert alert-warning result-focus-notice" role="alert">
+                            <AlertTriangle className="icon-sm flex-shrink-0 mt-0-5" aria-hidden="true" />
+                            <span>You left the test page {result.focus_events} time{result.focus_events > 1 ? 's' : ''} during this test.</span>
+                        </div>
+                    )}
 
                     {/* Review Section */}
                     {result.review && result.review.length > 0 && (
