@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api';
 import Navbar from '../components/Navbar';
-import { BookOpen, Clock, Award, FileText, ChevronDown, ChevronUp, Trophy } from 'lucide-react';
+import { BookOpen, Clock, Award, FileText, ChevronDown, ChevronUp } from 'lucide-react';
 
 export default function Dashboard() {
     const navigate = useNavigate();
@@ -238,13 +238,12 @@ export default function Dashboard() {
                                                     No questions yet
                                                 </button>
                                             )}
-                                            {/* Leaderboard button - secondary style with trophy icon */}
+                                            {/* Leaderboard button - text only (no icon) */}
                                             <button
                                                 onClick={() => navigate(`/leaderboard/${test.test_id}`)}
                                                 className="btn btn-secondary"
                                                 aria-label={`View leaderboard for ${test.title}`}
                                             >
-                                                <Trophy className="icon-sm mr-1" aria-hidden="true" />
                                                 Leaderboard
                                             </button>
                                         </div>

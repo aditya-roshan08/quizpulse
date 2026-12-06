@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import api from '../api';
+import PasswordInput from '../components/PasswordInput';
 
 export default function Register() {
     const navigate = useNavigate();
@@ -116,36 +117,28 @@ export default function Register() {
                             disabled={loading}
                         />
                     </div>
-                    <div className="form-group">
-                        <label htmlFor="password" className="label">Password</label>
-                        <input
-                            type="password"
-                            id="password"
-                            name="password"
-                            value={form.password}
-                            onChange={handleChange}
-                            placeholder="At least 6 characters"
-                            required
-                            className="input"
-                            autoComplete="new-password"
-                            disabled={loading}
-                        />
-                    </div>
-                    <div className="form-group">
-                        <label htmlFor="confirmPassword" className="label">Confirm Password</label>
-                        <input
-                            type="password"
-                            id="confirmPassword"
-                            name="confirmPassword"
-                            value={form.confirmPassword}
-                            onChange={handleChange}
-                            placeholder="Repeat password"
-                            required
-                            className="input"
-                            autoComplete="new-password"
-                            disabled={loading}
-                        />
-                    </div>
+                    <PasswordInput
+                        id="password"
+                        name="password"
+                        value={form.password}
+                        onChange={handleChange}
+                        placeholder="At least 6 characters"
+                        required
+                        disabled={loading}
+                        autoComplete="new-password"
+                        label="Password"
+                    />
+                    <PasswordInput
+                        id="confirmPassword"
+                        name="confirmPassword"
+                        value={form.confirmPassword}
+                        onChange={handleChange}
+                        placeholder="Repeat password"
+                        required
+                        disabled={loading}
+                        autoComplete="new-password"
+                        label="Confirm Password"
+                    />
                     <button type="submit" disabled={loading} className="btn btn-primary btn-lg">
                         {loading ? 'Registering...' : 'Register'}
                     </button>

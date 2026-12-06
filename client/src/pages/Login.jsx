@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import api from '../api';
 import { BookOpen, Clock, TrendingUp } from 'lucide-react';
+import PasswordInput from '../components/PasswordInput';
 
 export default function Login() {
     const navigate = useNavigate();
@@ -94,21 +95,17 @@ export default function Login() {
                             disabled={loading}
                         />
                     </div>
-                    <div className="form-group">
-                        <label htmlFor="password" className="label">Password</label>
-                        <input
-                            type="password"
-                            id="password"
-                            name="password"
-                            value={form.password}
-                            onChange={handleChange}
-                            placeholder="Password"
-                            required
-                            className="input"
-                            autoComplete="current-password"
-                            disabled={loading}
-                        />
-                    </div>
+                    <PasswordInput
+                        id="password"
+                        name="password"
+                        value={form.password}
+                        onChange={handleChange}
+                        placeholder="Password"
+                        required
+                        disabled={loading}
+                        autoComplete="current-password"
+                        label="Password"
+                    />
                     <button type="submit" disabled={loading} className="btn btn-primary btn-lg">
                         {loading ? 'Logging in...' : 'Login'}
                     </button>
