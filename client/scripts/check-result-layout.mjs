@@ -1,77 +1,19 @@
 import { test, expect } from '@playwright/test';
-import fs from 'fs';
-import path from 'path';
-
-const LOGIN_EMAIL = 'student1@test.com';
-const LOGIN_PASSWORD = 'Test@1234';
-const API_BASE = 'http://localhost:5000/api';
-const FRONTEND_BASE = 'http://localhost:5173';
-
-const VIEWPORTS = [
-  { width: 1440, height: 900, label: '1440px' },
-  { width: 1024, height: 900, label: '1024px' },
-  { width: 768, height: 900, label: '768px' },
-  { width: 375, height: 900, label: '375px' },
-];
-
-const SCREENSHOT_DIR = path.join(process.cwd(), 'screenshots');
-
-async function loginAndGetToken() {
-  const response = await fetch(`${API_BASE}/auth/login`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email: LOGIN_EMAIL, password: LOGIN_PASSWORD })
-  });
-  const data = await response.json();
-  return data.token;
-}
-
-async function getFinishedAttemptId(token) {
-  const response = await fetch(`${API_BASE}/attempts/my`, {
-    headers: { 'Authorization': `Bearer ${token}` }
-  });
-  const attempts = await response.json();
-  const finished = attempts.find(a => a.end_time && a.score !== undefined);
-  return finished ? finished.attempt_id : null;
-}
-
-async function setAuthInBrowser(page, token) {
-  await page.addInitScript((token) => {
-    localStorage.setItem('token', token);
-    localStorage.setItem('user', JSON.stringify({
-      user_id: 5,
-      name: 'Student One',
-      email: 'student1@test.com',
-      role: 'student'
-    }));
-  }, token);
-}
-
-async function waitForPageLoad(page, selector) {
-  try {
-    await page.waitForSelector(selector, { timeout: 30000 });
-    await page.waitForLoadState('networkidle');
-    await page.waitForTimeout(1000);
-  } catch (e) {
-    // Debug: dump page content
-    const content = await page.content();
-    console.log(`[DEBUG] Page content length: ${content.length}`);
-    console.log(`[DEBUG] Selector "${selector}" not found. First 500 chars:`);
-    console.log(content.substring(0, 500));
-    throw e;
-  }
-}
-
-async function takeScreenshot(page, name) {
-  if (!fs.existsSync(SCREENSHOT_DIR)) {
-    fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
-  }
-  await page.screenshot({ path: path.join(SCREENSHOT_DIR, name), fullPage: true });
-}
-
-function approxEqual(a, b, tolerance = 2) {
-  return Math.abs(a - b) <= tolerance;
-}
+import {
+  API_BASE,
+  FRONTEND_BASE,
+  VIEWPORTS,
+  SCREENSHOT_DIR,
+  CREDENTIALS,
+  checkReachability,
+  loginAndGetToken,
+  getFinishedAttemptId,
+  setAuthInBrowser,
+  waitForPageLoad,
+  takeScreenshot,
+  approxEqual,
+  measureDashboard
+} from './config.mjs';
 
 async function measureResultPage(page, viewportWidth, viewportHeight, label, baselineDashboard = null) {
   const results = { label, viewportWidth, checks: {} };
@@ -382,34 +324,10 @@ async function measureResultPage(page, viewportWidth, viewportHeight, label, bas
   return { results, containerBox };
 }
 
-async function measureDashboard(page, viewportWidth, viewportHeight) {
-  const container = page.locator('.container').first();
-  const navbar = page.locator('nav').first();
-  const statCards = page.locator('.stat-card');
-  const dashboardPage = page.locator('.dashboard-page');
-
-  // Ensure dashboard page is visible
-  await dashboardPage.waitFor({ state: 'visible', timeout: 10000 });
-
-  const containerBox = await container.boundingBox();
-  const navbarBox = await navbar.boundingBox();
-  const cardCount = await statCards.count();
-
-  const dashData = { containerBox, navbarBox, statCardCount: cardCount };
-
-  // No horizontal scrollbar
-  const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
-  const clientWidth = await page.evaluate(() => document.documentElement.clientWidth);
-
-  dashData.noHorizontalScroll = scrollWidth <= clientWidth + 1;
-  dashData.scrollWidth = scrollWidth;
-  dashData.clientWidth = clientWidth;
-
-  return dashData;
-}
-
 async function runChecks() {
-  const token = await loginAndGetToken();
+  await checkReachability();
+
+  const token = await loginAndGetToken(CREDENTIALS.student.email, CREDENTIALS.student.password);
   const attemptId = await getFinishedAttemptId(token);
 
   if (!attemptId) {
@@ -432,7 +350,7 @@ async function runChecks() {
     await page.setViewportSize({ width: vp.width, height: vp.height });
 
     // Measure Dashboard first (baseline)
-    await setAuthInBrowser(page, token);
+    await setAuthInBrowser(page, token, 'student');
     await page.goto(`${FRONTEND_BASE}/dashboard`);
     await waitForPageLoad(page, '.dashboard-page');
 

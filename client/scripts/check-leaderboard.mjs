@@ -2,48 +2,23 @@
 // Run with: npm run check:leaderboard
 
 import { chromium } from '@playwright/test';
-import fs from 'fs';
-import path from 'path';
-
-const API_BASE = 'http://localhost:5000/api';
-const FRONTEND_BASE = 'http://localhost:5174';
-
-const VIEWPORTS = [
-  { width: 1440, height: 900, label: '1440px' },
-  { width: 1024, height: 768, label: '1024px' },
-  { width: 768, height: 1024, label: '768px' },
-  { width: 375, height: 667, label: '375px' },
-];
-
-const SCREENSHOT_DIR = path.join(process.cwd(), 'screenshots');
-
-async function loginAndGetToken(email, password) {
-  const response = await fetch(`${API_BASE}/auth/login`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password })
-  });
-  const data = await response.json();
-  return data.token;
-}
-
-async function getTestWithQuestions(token) {
-  const response = await fetch(`${API_BASE}/tests`, {
-    headers: { 'Authorization': `Bearer ${token}` }
-  });
-  const data = await response.json();
-  const tests = data.tests || [];
-  for (const test of tests) {
-    const qRes = await fetch(`${API_BASE}/tests/${test.test_id}`, {
-      headers: { 'Authorization': `Bearer ${token}` }
-    });
-    const qData = await qRes.json();
-    if (qData.questions && qData.questions.length > 0) {
-      return test.test_id;
-    }
-  }
-  return tests[0]?.test_id || null;
-}
+import {
+  API_BASE,
+  FRONTEND_BASE,
+  VIEWPORTS,
+  SCREENSHOT_DIR,
+  CREDENTIALS,
+  checkReachability,
+  loginAndGetToken,
+  getTestWithQuestions,
+  setAuthInBrowser,
+  waitForPageLoad,
+  takeScreenshot,
+  approxEqual,
+  getLuminance,
+  contrastRatio,
+  measureDashboard
+} from './config.mjs';
 
 async function apiRequest(token, method, url, data = null) {
   const options = {
@@ -57,59 +32,6 @@ async function apiRequest(token, method, url, data = null) {
   const response = await fetch(`${API_BASE}${url}`, options);
   const json = await response.json();
   return { status: response.status, data: json };
-}
-
-async function setAuthInBrowser(page, token, role) {
-  await page.addInitScript((args) => {
-    localStorage.setItem('token', args.token);
-    localStorage.setItem('user', JSON.stringify({
-      user_id: args.role === 'admin' ? 1 : 5,
-      name: args.role === 'admin' ? 'Admin User' : 'Student One',
-      email: args.role === 'admin' ? 'admin@quizpulse.com' : 'student@quizpulse.com',
-      role: args.role
-    }));
-  }, { token, role });
-}
-
-async function waitForPageLoad(page, selector) {
-  try {
-    await page.waitForSelector(selector, { timeout: 30000 });
-    await page.waitForLoadState('networkidle');
-    await page.waitForTimeout(2000);
-  } catch (e) {
-    const content = await page.content();
-    console.log(`[DEBUG] Page content length: ${content.length}`);
-    console.log(`[DEBUG] Selector "${selector}" not found. First 500 chars:`);
-    console.log(content.substring(0, 500));
-    throw e;
-  }
-}
-
-async function takeScreenshot(page, name) {
-  if (!fs.existsSync(SCREENSHOT_DIR)) {
-    fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
-  }
-  await page.screenshot({ path: path.join(SCREENSHOT_DIR, name), fullPage: true });
-}
-
-function approxEqual(a, b, tolerance = 2) {
-  return Math.abs(a - b) <= tolerance;
-}
-
-function getLuminance(r, g, b) {
-  const srgb = [r, g, b].map(v => {
-    v /= 255;
-    return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
-  });
-  return 0.2126 * srgb[0] + 0.7152 * srgb[1] + 0.0722 * srgb[2];
-}
-
-function contrastRatio(rgb1, rgb2) {
-  const l1 = getLuminance(...rgb1);
-  const l2 = getLuminance(...rgb2);
-  const lighter = Math.max(l1, l2);
-  const darker = Math.min(l1, l2);
-  return (lighter + 0.05) / (darker + 0.05);
 }
 
 async function runApiChecks(studentToken, testId) {
@@ -172,7 +94,7 @@ async function runApiChecks(studentToken, testId) {
   const noUserId = !jsonStr.includes('"user_id"') && !jsonStr.includes('"userId"');
   const noCorrectOption = !jsonStr.includes('"correct_option"') && !jsonStr.includes('"correctOption"');
   const check3 = noEmail && noUserId && noCorrectOption;
-  console.log(check3 ? '✓' : '✗', `CHECK 3: No sensitive data (email: ${noEmail}, user_id: ${noUserId}, correct_option: ${noCorrectOption})`);
+  console.log(check3 ? '✓' : '✗', `CHECK 3: email absent: ${noEmail ? 'yes' : 'no'}, user_id absent: ${noUserId ? 'yes' : 'no'}, correct_option absent: ${noCorrectOption ? 'yes' : 'no'}`);
   checks.push(check3);
 
   // CHECK 4: "me" has the same rank as the full ordering
@@ -566,9 +488,12 @@ async function checkResultPage(page, viewportWidth, viewportHeight, label, stude
 async function runChecks() {
   console.log('Starting leaderboard checks...');
 
-  // Login - using credentials from existing check scripts
-  const studentToken = await loginAndGetToken('student1@test.com', 'Test@1234');
-  const adminToken = await loginAndGetToken('aditya@test.com', 'Test@1234');
+  // Check reachability first
+  await checkReachability();
+
+  // Login
+  const studentToken = await loginAndGetToken(CREDENTIALS.student.email, CREDENTIALS.student.password);
+  const adminToken = await loginAndGetToken(CREDENTIALS.admin.email, CREDENTIALS.admin.password);
   const testId = await getTestWithQuestions(adminToken);
 
   if (!testId) {
@@ -595,14 +520,8 @@ async function runChecks() {
   for (const vp of VIEWPORTS) {
     await page.setViewportSize({ width: vp.width, height: vp.height });
 
-    // Login and navigate to leaderboard
+    // Set auth and navigate to leaderboard
     await setAuthInBrowser(page, studentToken, 'student');
-    await page.goto(`${FRONTEND_BASE}/login`);
-    await page.fill('input[name="email"]', 'student1@test.com');
-    await page.fill('input[name="password"]', 'Test@1234');
-    await page.click('button[type="submit"]');
-    await page.waitForURL('**/dashboard**');
-
     await page.goto(`${FRONTEND_BASE}/leaderboard/${testId}`);
     await waitForPageLoad(page, '.leaderboard-table, .section-empty');
 

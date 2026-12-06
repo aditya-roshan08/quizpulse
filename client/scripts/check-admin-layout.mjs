@@ -1,106 +1,21 @@
 import { test, expect } from '@playwright/test';
-import fs from 'fs';
-import path from 'path';
-
-const ADMIN_EMAIL = 'aditya@test.com';
-const ADMIN_PASSWORD = 'Test@1234';
-const STUDENT_EMAIL = 'student1@test.com';
-const STUDENT_PASSWORD = 'Test@1234';
-const API_BASE = 'http://localhost:5000/api';
-const FRONTEND_BASE = 'http://localhost:5173';
-
-const VIEWPORTS = [
-  { width: 1440, height: 900, label: '1440px' },
-  { width: 1024, height: 900, label: '1024px' },
-  { width: 768, height: 900, label: '768px' },
-  { width: 375, height: 900, label: '375px' },
-];
-
-const SCREENSHOT_DIR = path.join(process.cwd(), 'screenshots');
-
-async function loginAndGetToken(email, password) {
-  const response = await fetch(`${API_BASE}/auth/login`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password })
-  });
-  const data = await response.json();
-  return data.token;
-}
-
-async function getTestWithQuestions(token) {
-  const response = await fetch(`${API_BASE}/tests`, {
-    headers: { 'Authorization': `Bearer ${token}` }
-  });
-  const data = await response.json();
-  const tests = data.tests || [];
-  // Find a test that has questions
-  for (const test of tests) {
-    const qRes = await fetch(`${API_BASE}/tests/${test.test_id}`, {
-      headers: { 'Authorization': `Bearer ${token}` }
-    });
-    const qData = await qRes.json();
-    if (qData.questions && qData.questions.length > 0) {
-      return test.test_id;
-    }
-  }
-  return tests[0]?.test_id || null;
-}
-
-async function setAuthInBrowser(page, token, role) {
-  await page.addInitScript((args) => {
-    localStorage.setItem('token', args.token);
-    localStorage.setItem('user', JSON.stringify({
-      user_id: args.role === 'admin' ? 1 : 5,
-      name: args.role === 'admin' ? 'Admin User' : 'Student One',
-      email: args.role === 'admin' ? 'aditya@test.com' : 'student1@test.com',
-      role: args.role
-    }));
-  }, { token, role });
-}
-
-async function waitForPageLoad(page, selector) {
-  try {
-    await page.waitForSelector(selector, { timeout: 30000 });
-    await page.waitForLoadState('networkidle');
-    // Wait for React to render (Navbar reads localStorage on mount)
-    await page.waitForTimeout(2000);
-  } catch (e) {
-    const content = await page.content();
-    console.log(`[DEBUG] Page content length: ${content.length}`);
-    console.log(`[DEBUG] Selector "${selector}" not found. First 500 chars:`);
-    console.log(content.substring(0, 500));
-    throw e;
-  }
-}
-
-async function takeScreenshot(page, name) {
-  if (!fs.existsSync(SCREENSHOT_DIR)) {
-    fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
-  }
-  await page.screenshot({ path: path.join(SCREENSHOT_DIR, name), fullPage: true });
-}
-
-function approxEqual(a, b, tolerance = 2) {
-  return Math.abs(a - b) <= tolerance;
-}
-
-// Helper to compute relative luminance for contrast ratio
-function getLuminance(r, g, b) {
-  const srgb = [r, g, b].map(v => {
-    v /= 255;
-    return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
-  });
-  return 0.2126 * srgb[0] + 0.7152 * srgb[1] + 0.0722 * srgb[2];
-}
-
-function contrastRatio(rgb1, rgb2) {
-  const l1 = getLuminance(...rgb1);
-  const l2 = getLuminance(...rgb2);
-  const lighter = Math.max(l1, l2);
-  const darker = Math.min(l1, l2);
-  return (lighter + 0.05) / (darker + 0.05);
-}
+import {
+  API_BASE,
+  FRONTEND_BASE,
+  VIEWPORTS,
+  SCREENSHOT_DIR,
+  CREDENTIALS,
+  checkReachability,
+  loginAndGetToken,
+  getTestWithQuestions,
+  setAuthInBrowser,
+  waitForPageLoad,
+  takeScreenshot,
+  approxEqual,
+  getLuminance,
+  contrastRatio,
+  measureDashboard
+} from './config.mjs';
 
 async function measureAdminDashboard(page, viewportWidth, viewportHeight, label, baselineDashboard) {
   const results = { label, viewportWidth, page: 'admin-dashboard', checks: {} };
@@ -667,33 +582,11 @@ async function measureManageQuestions(page, viewportWidth, viewportHeight, label
   return { results, containerBox };
 }
 
-async function measureDashboard(page, viewportWidth, viewportHeight) {
-  const container = page.locator('.container').first();
-  const navbar = page.locator('nav').first();
-  const statCards = page.locator('.stat-card');
-  const dashboardPage = page.locator('.dashboard-page');
-
-  await dashboardPage.waitFor({ state: 'visible', timeout: 10000 });
-
-  const containerBox = await container.boundingBox();
-  const navbarBox = await navbar.boundingBox();
-  const cardCount = await statCards.count();
-
-  const dashData = { containerBox, navbarBox, statCardCount: cardCount };
-
-  const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
-  const clientWidth = await page.evaluate(() => document.documentElement.clientWidth);
-
-  dashData.noHorizontalScroll = scrollWidth <= clientWidth + 1;
-  dashData.scrollWidth = scrollWidth;
-  dashData.clientWidth = clientWidth;
-
-  return dashData;
-}
-
 async function runChecks() {
-  const studentToken = await loginAndGetToken(STUDENT_EMAIL, STUDENT_PASSWORD);
-  const adminToken = await loginAndGetToken(ADMIN_EMAIL, ADMIN_PASSWORD);
+  await checkReachability();
+
+  const studentToken = await loginAndGetToken(CREDENTIALS.student.email, CREDENTIALS.student.password);
+  const adminToken = await loginAndGetToken(CREDENTIALS.admin.email, CREDENTIALS.admin.password);
   const testId = await getTestWithQuestions(adminToken);
 
   if (!testId) {
