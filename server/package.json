@@ -8,7 +8,8 @@
     "dev": "nodemon index.js",
     "test": "echo \"Error: no test specified\" && exit 1",
     "seed:demo": "node scripts/seed-demo.js",
-    "migrate:events": "node scripts/migrate-attempt-events.js"
+    "migrate:events": "node scripts/migrate-attempt-events.js",
+    "migrate:rules": "node scripts/migrate-exam-rules.js"
   },
   "keywords": [],
   "author": "",

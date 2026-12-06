@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import api from '../api';
 import Navbar from '../components/Navbar';
-import { Edit, Trash2 } from 'lucide-react';
+import { Edit, Trash2, Save, AlertCircle, Clock } from 'lucide-react';
 
 export default function ManageQuestions() {
     const { id } = useParams(); // test_id from URL
@@ -27,6 +27,10 @@ export default function ManageQuestions() {
     const [editingId, setEditingId] = useState(null); // q_id being edited, null = adding new
     const [submitting, setSubmitting] = useState(false);
 
+    // Test rules form state
+    const [rulesForm, setRulesForm] = useState({ leave_limit: 1, idle_timeout_seconds: 120 });
+    const [rulesSaving, setRulesSaving] = useState(false);
+
     // Load user, test, and questions on mount
     useEffect(() => {
         const storedUser = localStorage.getItem('user');
@@ -49,6 +53,11 @@ export default function ManageQuestions() {
             const res = await api.get(`/tests/${id}`);
             setTest(res.data.test);
             setQuestions(res.data.questions || []);
+            // Initialize rules form with current values
+            setRulesForm({
+                leave_limit: res.data.test.leave_limit ?? 1,
+                idle_timeout_seconds: res.data.test.idle_timeout_seconds ?? 120
+            });
         } catch (err) {
             setMessage({ text: err.response?.data?.message || 'Failed to load test', type: 'error' });
         } finally {
@@ -140,6 +149,39 @@ export default function ManageQuestions() {
         });
     };
 
+    // Test Rules handlers
+    const handleRulesChange = (e) => {
+        const { name, value } = e.target;
+        setRulesForm({ ...rulesForm, [name]: name === 'idle_timeout_seconds' ? (Number(value) || 0) : Number(value) });
+    };
+
+    const handleRulesSubmit = async (e) => {
+        e.preventDefault();
+        // Validate leave_limit: integer 0-10
+        if (!Number.isInteger(rulesForm.leave_limit) || rulesForm.leave_limit < 0 || rulesForm.leave_limit > 10) {
+            return showMessage('Leaves before auto-submit must be an integer between 0 and 10', 'error');
+        }
+        // Validate idle_timeout_seconds: 0 or integer 30-900
+        if (!Number.isInteger(rulesForm.idle_timeout_seconds) || (rulesForm.idle_timeout_seconds !== 0 && (rulesForm.idle_timeout_seconds < 30 || rulesForm.idle_timeout_seconds > 900))) {
+            return showMessage('Inactivity auto-submit must be 0 or an integer between 30 and 900', 'error');
+        }
+
+        setRulesSaving(true);
+        try {
+            await api.put(`/tests/${id}`, {
+                leave_limit: rulesForm.leave_limit,
+                idle_timeout_seconds: rulesForm.idle_timeout_seconds
+            });
+            showMessage('Test rules updated', 'success');
+            // Update test state to reflect new values
+            setTest(prev => prev ? { ...prev, leave_limit: rulesForm.leave_limit, idle_timeout_seconds: rulesForm.idle_timeout_seconds } : null);
+        } catch (err) {
+            showMessage(err.response?.data?.message || 'Failed to update test rules', 'error');
+        } finally {
+            setRulesSaving(false);
+        }
+    };
+
     const handleLogout = () => {
         localStorage.removeItem('token');
         localStorage.removeItem('user');
@@ -147,6 +189,14 @@ export default function ManageQuestions() {
     };
 
     if (!user) return <div className="loading"><div className="spinner" /></div>;
+
+    // Leave limit options
+    const leaveLimitOptions = [
+        { value: 1, label: '1 — Submit immediately (default)' },
+        { value: 2, label: '2 — Submit on 2nd leave' },
+        { value: 3, label: '3 — Submit on 3rd leave' },
+        { value: 0, label: '0 — Warn only (no auto-submit)' },
+    ];
 
     return (
         <div className="manage-questions-page">
@@ -176,6 +226,54 @@ export default function ManageQuestions() {
                                 </div>
                             )}
                         </header>
+
+                        {/* Test Rules Card */}
+                        {test && (
+                            <section className="card" aria-labelledby="test-rules-heading">
+                                <div className="card-header">
+                                    <h3 id="test-rules-heading" className="card-title">Test Rules</h3>
+                                </div>
+                                <div className="card-body">
+                                    <form onSubmit={handleRulesSubmit} className="test-rules-form">
+                                        <div className="form-row">
+                                            <div className="form-group">
+                                                <label htmlFor="leave_limit" className="label">Leaves before auto-submit</label>
+                                                <select
+                                                    id="leave_limit"
+                                                    name="leave_limit"
+                                                    value={rulesForm.leave_limit}
+                                                    onChange={handleRulesChange}
+                                                    className="input"
+                                                >
+                                                    {leaveLimitOptions.map((opt) => (
+                                                        <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                                    ))}
+                                                </select>
+                                            </div>
+                                            <div className="form-group">
+                                                <label htmlFor="idle_timeout_seconds" className="label">
+                                                    Inactivity auto-submit (seconds, 0=off)
+                                                    <span className="text-xs text-gray-500 ml-2">(30 to 900, default 120)</span>
+                                                </label>
+                                                <input
+                                                    type="number"
+                                                    id="idle_timeout_seconds"
+                                                    name="idle_timeout_seconds"
+                                                    value={rulesForm.idle_timeout_seconds}
+                                                    onChange={handleRulesChange}
+                                                    min="0"
+                                                    className="input"
+                                                />
+                                            </div>
+                                        </div>
+                                        <button type="submit" disabled={rulesSaving} className="btn btn-primary">
+                                            <Save className="icon-sm" aria-hidden="true" />
+                                            {rulesSaving ? 'Saving...' : 'Save Rules'}
+                                        </button>
+                                    </form>
+                                </div>
+                            </section>
+                        )}
 
                         {/* Add/Edit Question Form */}
                         <section className="card" aria-labelledby="question-form-heading" id="question-form">

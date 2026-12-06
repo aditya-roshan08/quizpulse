@@ -9,6 +9,7 @@ import ManageQuestions from './pages/ManageQuestions';
 import TestPage from './pages/TestPage';
 import ResultPage from './pages/ResultPage';
 import Leaderboard from './pages/Leaderboard';
+import InstructionsPage from './pages/InstructionsPage';
 // Styles imported in main.jsx (theme.css)
 
 function App() {
@@ -25,6 +26,16 @@ function App() {
                     element={
                         <ProtectedRoute>
                             <Dashboard />
+                        </ProtectedRoute>
+                    }
+                />
+
+                {/* Instructions page - before test/:attemptId to avoid conflict */}
+                <Route
+                    path="/tests/:testId/instructions"
+                    element={
+                        <ProtectedRoute>
+                            <InstructionsPage />
                         </ProtectedRoute>
                     }
                 />

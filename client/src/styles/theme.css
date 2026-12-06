@@ -2139,6 +2139,318 @@ select.input:focus {
 }
 
 /* ============================
+   Instructions Page
+   ============================ */
+.instructions-page {
+  min-height: 100vh;
+  background: var(--color-background);
+}
+
+.instructions-main {
+  padding: var(--space-6) 0;
+}
+
+/* Info Tiles - 3 column grid */
+.info-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--space-4);
+  margin-bottom: var(--space-6);
+}
+
+@media (max-width: 768px) {
+  .info-tiles {
+    grid-template-columns: 1fr;
+  }
+}
+
+.info-tile {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  padding: var(--space-5);
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  transition: all var(--transition-fast);
+}
+
+.info-tile:hover {
+  box-shadow: var(--shadow-md);
+  border-color: var(--color-border-strong);
+}
+
+.info-tile-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: var(--radius-md);
+  background: var(--color-primary-light);
+  color: var(--color-primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.info-tile-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.info-tile-value {
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--color-text);
+  line-height: 1.2;
+  font-family: var(--font-mono);
+}
+
+.info-tile-label {
+  font-size: 13px;
+  color: var(--color-text-muted);
+  margin-top: var(--space-1);
+}
+
+/* Instructions List */
+.instructions-list {
+  border-top: 1px solid var(--color-border);
+  padding-top: var(--space-6);
+}
+
+.instructions-ol {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.instruction-item {
+  display: flex;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  background: var(--color-background);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+}
+
+.instruction-number {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-full);
+  background: var(--color-primary);
+  color: white;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 14px;
+  font-family: var(--font-mono);
+}
+
+.instruction-text {
+  flex: 1;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--color-text);
+}
+
+.instruction-text strong {
+  color: var(--color-text);
+}
+
+/* Agreement Checkbox */
+.agreement-checkbox {
+  border-top: 1px solid var(--color-border);
+  padding-top: var(--space-4);
+  margin-top: var(--space-2);
+}
+
+.checkbox-label {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  cursor: pointer;
+  font-size: 14px;
+  color: var(--color-text);
+  line-height: 1.6;
+}
+
+.checkbox-input {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  margin-top: 2px;
+  accent-color: var(--color-primary);
+  cursor: pointer;
+}
+
+.checkbox-text {
+  flex: 1;
+}
+
+/* Test Resume Badge */
+.test-resume-badge {
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* ============================
+   Test Page (Redesigned)
+   ============================ */
+.test-page {
+  min-height: 100vh;
+  background: var(--color-background);
+}
+
+.instructions-main {
+  padding: var(--space-6) 0;
+}
+
+/* Info Tiles - 3 column grid */
+.info-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--space-4);
+  margin-bottom: var(--space-6);
+}
+
+@media (max-width: 768px) {
+  .info-tiles {
+    grid-template-columns: 1fr;
+  }
+}
+
+.info-tile {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  padding: var(--space-5);
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  transition: all var(--transition-fast);
+}
+
+.info-tile:hover {
+  box-shadow: var(--shadow-md);
+  border-color: var(--color-border-strong);
+}
+
+.info-tile-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: var(--radius-md);
+  background: var(--color-primary-light);
+  color: var(--color-primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.info-tile-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.info-tile-value {
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--color-text);
+  line-height: 1.2;
+  font-family: var(--font-mono);
+}
+
+.info-tile-label {
+  font-size: 13px;
+  color: var(--color-text-muted);
+  margin-top: var(--space-1);
+}
+
+/* Instructions List */
+.instructions-list {
+  border-top: 1px solid var(--color-border);
+  padding-top: var(--space-6);
+}
+
+.instructions-ol {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.instruction-item {
+  display: flex;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  background: var(--color-background);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+}
+
+.instruction-number {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-full);
+  background: var(--color-primary);
+  color: white;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 14px;
+  font-family: var(--font-mono);
+}
+
+.instruction-text {
+  flex: 1;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--color-text);
+}
+
+.instruction-text strong {
+  color: var(--color-text);
+}
+
+/* Agreement Checkbox */
+.agreement-checkbox {
+  border-top: 1px solid var(--color-border);
+  padding-top: var(--space-4);
+  margin-top: var(--space-2);
+}
+
+.checkbox-label {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  cursor: pointer;
+  font-size: 14px;
+  color: var(--color-text);
+  line-height: 1.6;
+}
+
+.checkbox-input {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  margin-top: 2px;
+  accent-color: var(--color-primary);
+  cursor: pointer;
+}
+
+.checkbox-text {
+  flex: 1;
+}
+
+/* ============================
    Test Page (Redesigned)
    ============================ */
 .test-page {

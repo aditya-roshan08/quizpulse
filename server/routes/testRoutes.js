@@ -1,4 +1,4 @@
-// Test Routes: admin CRUD + public listing + leaderboard
+// Test Routes: admin CRUD + public listing + leaderboard + instructions
 const express = require('express');
 const router = express.Router({ mergeParams: true });
 const testController = require('../controllers/testController');
@@ -11,6 +11,10 @@ router.get('/', verifyToken, testController.listTests);
 
 // POST /api/tests - admin only: create test
 router.post('/', verifyToken, isAdmin, testController.createTest);
+
+// GET /api/tests/:testId/instructions - any logged-in user: get test metadata for instructions page
+// Must come before /:id to avoid conflict
+router.get('/:testId/instructions', verifyToken, testController.getInstructions);
 
 // GET /api/tests/:id - admin only: get test with questions (includes correct_option)
 router.get('/:id', verifyToken, isAdmin, testController.getTestById);

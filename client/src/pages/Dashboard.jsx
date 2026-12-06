@@ -58,22 +58,17 @@ export default function Dashboard() {
         setTimeout(() => setMessage({ text: '', type: '' }), 4000);
     };
 
-    // Start a test attempt
-    const handleStartTest = async (testId, questionCount) => {
-        if (questionCount === 0) return; // Button disabled for 0 questions
+    // Navigate to instructions page (or resume test if active attempt exists)
+    const handleStartTest = (test) => {
+        const qCount = test.question_count || 0;
+        if (qCount === 0) return; // Button disabled for 0 questions
 
-        setStartingTest(testId);
-        try {
-            const res = await api.post('/attempts/start', { test_id: testId });
-            // Store attempt data in sessionStorage for TestPage to read
-            sessionStorage.setItem(`attempt_${res.data.attempt_id}`, JSON.stringify(res.data));
-            // Navigate to test page with attempt_id
-            navigate(`/test/${res.data.attempt_id}`);
-        } catch (err) {
-            const msg = err.response?.data?.message || 'Failed to start test';
-            showMessage(msg, 'error');
-        } finally {
-            setStartingTest(null);
+        // If there's an active attempt, go directly to test page
+        if (test.active_attempt_id) {
+            navigate(`/test/${test.active_attempt_id}`);
+        } else {
+            // Otherwise go to instructions page
+            navigate(`/tests/${test.test_id}/instructions`);
         }
     };
 
@@ -205,6 +200,7 @@ export default function Dashboard() {
                             {tests.map((test) => {
                                 const qCount = test.question_count || 0;
                                 const hasQuestions = qCount > 0;
+                                const hasActiveAttempt = !!test.active_attempt_id;
                                 return (
                                     <article key={test.test_id} className="test-card" role="listitem">
                                         <div className="test-card-header">
@@ -222,15 +218,20 @@ export default function Dashboard() {
                                                     <span>{pluralizeQuestions(qCount)}</span>
                                                 </span>
                                             </div>
+                                            {hasActiveAttempt && (
+                                                <span className="badge badge-warning test-resume-badge">
+                                                    In Progress
+                                                </span>
+                                            )}
                                         </div>
                                         <div className="test-card-footer">
                                             {hasQuestions ? (
                                                 <button
-                                                    onClick={() => handleStartTest(test.test_id, qCount)}
+                                                    onClick={() => handleStartTest(test)}
                                                     disabled={startingTest === test.test_id}
                                                     className="btn btn-primary"
                                                 >
-                                                    {startingTest === test.test_id ? 'Starting...' : 'Start Test'}
+                                                    {hasActiveAttempt ? 'Resume Test' : 'Start Test'}
                                                 </button>
                                             ) : (
                                                 // Single disabled button for 0 questions

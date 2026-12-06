@@ -13,7 +13,13 @@ export default function AdminDashboard() {
     const [message, setMessage] = useState({ text: '', type: '' }); // type: 'success' | 'error'
 
     // Create test form state
-    const [form, setForm] = useState({ title: '', subject: '', duration_min: '' });
+    const [form, setForm] = useState({
+        title: '',
+        subject: '',
+        duration_min: '',
+        leave_limit: 1,
+        idle_timeout_seconds: 120
+    });
     const [submitting, setSubmitting] = useState(false);
 
     // Load user and tests on mount
@@ -57,16 +63,26 @@ export default function AdminDashboard() {
         if (!Number.isInteger(duration) || duration < 1) {
             return showMessage('Duration must be a positive integer', 'error');
         }
+        // Validate leave_limit: integer 0-10
+        if (!Number.isInteger(form.leave_limit) || form.leave_limit < 0 || form.leave_limit > 10) {
+            return showMessage('Leaves before auto-submit must be an integer between 0 and 10', 'error');
+        }
+        // Validate idle_timeout_seconds: 0 or integer 30-900
+        if (!Number.isInteger(form.idle_timeout_seconds) || (form.idle_timeout_seconds !== 0 && (form.idle_timeout_seconds < 30 || form.idle_timeout_seconds > 900))) {
+            return showMessage('Inactivity auto-submit must be 0 or an integer between 30 and 900', 'error');
+        }
 
         setSubmitting(true);
         try {
             await api.post('/tests', {
                 title: form.title,
                 subject: form.subject,
-                duration_min: duration
+                duration_min: duration,
+                leave_limit: form.leave_limit,
+                idle_timeout_seconds: form.idle_timeout_seconds
             });
             showMessage('Test created successfully', 'success');
-            setForm({ title: '', subject: '', duration_min: '' });
+            setForm({ title: '', subject: '', duration_min: '', leave_limit: 1, idle_timeout_seconds: 120 });
             fetchTests();
         } catch (err) {
             showMessage(err.response?.data?.message || 'Failed to create test', 'error');
@@ -95,6 +111,14 @@ export default function AdminDashboard() {
     };
 
     if (!user) return <div className="loading"><div className="spinner" /></div>;
+
+    // Leave limit options
+    const leaveLimitOptions = [
+        { value: 1, label: '1 — Submit immediately (default)' },
+        { value: 2, label: '2 — Submit on 2nd leave' },
+        { value: 3, label: '3 — Submit on 3rd leave' },
+        { value: 0, label: '0 — Warn only (no auto-submit)' },
+    ];
 
     return (
         <div className="admin-dashboard-page">
@@ -170,6 +194,37 @@ export default function AdminDashboard() {
                                             />
                                         </div>
                                     </div>
+                                    <div className="form-row">
+                                        <div className="form-group">
+                                            <label htmlFor="leave_limit" className="label">Leaves before auto-submit</label>
+                                            <select
+                                                id="leave_limit"
+                                                name="leave_limit"
+                                                value={form.leave_limit}
+                                                onChange={(e) => setForm({ ...form, leave_limit: Number(e.target.value) })}
+                                                className="input"
+                                            >
+                                                {leaveLimitOptions.map((opt) => (
+                                                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                                ))}
+                                            </select>
+                                        </div>
+                                        <div className="form-group">
+                                            <label htmlFor="idle_timeout_seconds" className="label">
+                                                Inactivity auto-submit (seconds, 0=off)
+                                                <span className="text-xs text-gray-500 ml-2">(30 to 900, default 120)</span>
+                                            </label>
+                                            <input
+                                                type="number"
+                                                id="idle_timeout_seconds"
+                                                name="idle_timeout_seconds"
+                                                value={form.idle_timeout_seconds}
+                                                onChange={(e) => setForm({ ...form, idle_timeout_seconds: Number(e.target.value) || 0 })}
+                                                min="0"
+                                                className="input"
+                                            />
+                                        </div>
+                                    </div>
                                     <button type="submit" disabled={submitting} className="btn btn-primary">
                                         <Plus className="icon-sm" aria-hidden="true" />
                                         {submitting ? 'Creating...' : 'Create Test'}
@@ -203,6 +258,8 @@ export default function AdminDashboard() {
                                                     <th scope="col">Title</th>
                                                     <th scope="col">Subject</th>
                                                     <th scope="col">Duration</th>
+                                                    <th scope="col">Leave Limit</th>
+                                                    <th scope="col">Idle Timeout</th>
                                                     <th scope="col">Actions</th>
                                                 </tr>
                                             </thead>
@@ -216,6 +273,16 @@ export default function AdminDashboard() {
                                                             <span className="badge badge-primary">{test.subject}</span>
                                                         </td>
                                                         <td>{test.duration_min} min</td>
+                                                        <td>
+                                                            <span className="badge badge-neutral">
+                                                                {test.leave_limit === 0 ? 'Warn only' : `Leave limit ${test.leave_limit}`}
+                                                            </span>
+                                                        </td>
+                                                        <td>
+                                                            <span className="badge badge-neutral">
+                                                                {test.idle_timeout_seconds === 0 ? 'Off' : `Idle ${test.idle_timeout_seconds}s`}
+                                                            </span>
+                                                        </td>
                                                         <td className="actions-cell">
                                                             <Link to={`/admin/tests/${test.test_id}`} className="btn btn-secondary btn-sm">
                                                                 <FileText className="icon-sm mr-1" aria-hidden="true" />
