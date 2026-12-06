@@ -33,7 +33,10 @@ export default function ResultPage() {
                         try {
                             const lbRes = await api.get(`/tests/${res.data.test_id}/leaderboard`);
                             if (lbRes.data.me) {
-                                setLeaderboardMe(lbRes.data.me);
+                                setLeaderboardMe({
+                                    ...lbRes.data.me,
+                                    total_participants: lbRes.data.total_participants
+                                });
                             }
                         } catch (lbErr) {
                             // Silently ignore leaderboard fetch errors
@@ -182,9 +185,10 @@ export default function ResultPage() {
                                     {result.subject && (
                                         <span className="badge badge-primary result-subject">{result.subject}</span>
                                     )}
-                                    {leaderboardMe && (
+                                    {leaderboardMe && typeof leaderboardMe.rank === 'number' && leaderboardMe.total_participants && (
                                         <span className="badge badge-primary result-rank-badge">
-                                            Rank #{leaderboardMe.rank} of {leaderboardMe.total_students} on this test
+                                            Rank #{leaderboardMe.rank} of {leaderboardMe.total_participants}
+                                            {leaderboardMe.tied && ' (tied)'}
                                         </span>
                                     )}
                                 </div>

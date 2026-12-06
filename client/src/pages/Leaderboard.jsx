@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import api from '../api';
 import Navbar from '../components/Navbar';
-import { Trophy, Award, ChevronDown, User, Clock } from 'lucide-react';
+import { Trophy, Award, ArrowLeft, User, Clock } from 'lucide-react';
 
 export default function Leaderboard() {
     const { testId } = useParams();
@@ -262,7 +262,7 @@ export default function Leaderboard() {
                     {/* Back to Dashboard Button */}
                     <div className="leaderboard-footer">
                         <button onClick={() => navigate('/dashboard')} className="btn btn-secondary">
-                            <ChevronDown className="icon-sm mr-2" aria-hidden="true" />
+                            <ArrowLeft className="icon-sm mr-2" aria-hidden="true" />
                             Back to Dashboard
                         </button>
                     </div>

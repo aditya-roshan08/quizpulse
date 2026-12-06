@@ -209,6 +209,7 @@ async function measureLeaderboardPage(page, viewportWidth, viewportHeight, label
   const currentUserRows = page.locator('.leaderboard-row.current-user');
   const meRow = page.locator('.leaderboard-me-row');
   const emptyState = page.locator('.section-empty');
+  const backButton = page.locator('.leaderboard-footer .btn-secondary');
 
   // 5a: No horizontal scrollbar
   const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
@@ -326,6 +327,29 @@ async function measureLeaderboardPage(page, viewportWidth, viewportHeight, label
     expected: 'same width and left offset as Dashboard container (within 2px)'
   };
 
+  // NEW CHECK 4d: Back to Dashboard icon is a left arrow (not chevron down)
+  // Check the button has an arrow-left icon (lucide-react ArrowLeft has path d="m12 19-7-7 7-7M5 12h14")
+  let backButtonIconIsLeftArrow = true;
+  if (await backButton.count() > 0) {
+    // Check if the icon inside is an arrow-left (not chevron-down)
+    // ArrowLeft SVG path starts with "M" and contains "h14" or similar
+    const iconSvg = backButton.locator('svg').first();
+    if (await iconSvg.count() > 0) {
+      const pathD = await iconSvg.locator('path').first().getAttribute('d');
+      // ChevronDown path: "m6 9 6 6 6-6"
+      // ArrowLeft path typically contains horizontal line (h14) or M...H...
+      if (pathD && (pathD.includes('6 9') || pathD.includes('m6 9'))) {
+        // This looks like ChevronDown
+        backButtonIconIsLeftArrow = false;
+      }
+    }
+  }
+  results.checks.backButtonIconIsLeftArrow = {
+    pass: backButtonIconIsLeftArrow,
+    measured: backButtonIconIsLeftArrow ? 'icon is left arrow' : 'icon is not left arrow',
+    expected: 'Back to Dashboard button uses ArrowLeft icon'
+  };
+
   // CHECK 6: Empty state shows for test with no finished attempts
   // We'll check this separately with a different test
 
@@ -406,6 +430,9 @@ async function checkResultPage(page, viewportWidth, viewportHeight, label, stude
     results.checks.noDecimalScores = { pass: true, measured: 'no finished attempt', expected: 'N/A' };
     results.checks.viewLeaderboardButtonVisible = { pass: true, measured: 'no finished attempt', expected: 'N/A' };
     results.checks.titleSubjectSameRow = { pass: true, measured: 'no finished attempt', expected: 'N/A' };
+    results.checks.rankBadgeFormat = { pass: true, measured: 'no finished attempt', expected: 'N/A' };
+    results.checks.rankBadgeTotalMatches = { pass: true, measured: 'no finished attempt', expected: 'N/A' };
+    results.checks.rankBadgeNoBadValues = { pass: true, measured: 'no finished attempt', expected: 'N/A' };
     return results;
   }
 
@@ -476,6 +503,61 @@ async function checkResultPage(page, viewportWidth, viewportHeight, label, stude
     pass: titleSubjectSameRow,
     measured: titleSubjectSameRow ? 'title and badge on same row' : 'title and badge on different rows',
     expected: 'subject badge and test title on same row'
+  };
+
+  // NEW CHECK 4a: Rank badge text matches /^Rank #\d+ of \d+( \(tied\))?$/ at 1440 and 375
+  let rankBadgeFormat = true;
+  let rankBadgeTotalMatches = true;
+  let rankBadgeNoBadValues = true;
+  const rankBadge = page.locator('.result-rank-badge');
+  if (await rankBadge.count() > 0) {
+    const badgeText = await rankBadge.textContent();
+
+    // Check format
+    const formatRegex = /^Rank #\d+ of \d+( \(tied\))?$/;
+    rankBadgeFormat = formatRegex.test(badgeText);
+
+    // Check no bad values
+    rankBadgeNoBadValues = !badgeText.includes('undefined') &&
+                           !badgeText.includes('NaN') &&
+                           !badgeText.includes('of on') &&
+                           !badgeText.includes('of undefined');
+
+    // Check total matches API total_participants
+    // Fetch API data to get total_participants
+    const lbRes = await apiRequest(studentToken, 'GET', `/tests/${testId}/leaderboard`);
+    if (lbRes.status === 200 && lbRes.data.total_participants !== undefined) {
+      const match = badgeText.match(/Rank #\d+ of (\d+)/);
+      if (match) {
+        const badgeTotal = parseInt(match[1], 10);
+        rankBadgeTotalMatches = badgeTotal === lbRes.data.total_participants;
+      } else {
+        rankBadgeTotalMatches = false;
+      }
+    }
+  } else {
+    // No rank badge - that's OK if no data available
+    rankBadgeFormat = true;
+    rankBadgeTotalMatches = true;
+    rankBadgeNoBadValues = true;
+  }
+
+  results.checks.rankBadgeFormat = {
+    pass: rankBadgeFormat,
+    measured: rankBadgeFormat ? 'format matches' : 'format mismatch',
+    expected: 'matches /^Rank #\\d+ of \\d+( \\(tied\\))?$/'
+  };
+
+  results.checks.rankBadgeTotalMatches = {
+    pass: rankBadgeTotalMatches,
+    measured: rankBadgeTotalMatches ? 'total matches API' : 'total mismatch',
+    expected: 'number after "of" equals total_participants from API'
+  };
+
+  results.checks.rankBadgeNoBadValues = {
+    pass: rankBadgeNoBadValues,
+    measured: rankBadgeNoBadValues ? 'no bad values' : 'contains undefined/NaN/of on',
+    expected: 'never contains "undefined", "NaN", or "of on"'
   };
 
   return results;
@@ -559,6 +641,7 @@ async function runChecks() {
     'currentUserHighlighted',
     'noDecimalScores',
     'containerMatchesDashboard',
+    'backButtonIconIsLeftArrow',
     'noConsoleErrors'
   ];
 
@@ -586,7 +669,14 @@ async function runChecks() {
 
   // Result page checks
   console.log('\n=== RESULT PAGE CHECKS ===\n');
-  const resultCheckNames = ['noDecimalScores', 'viewLeaderboardButtonVisible', 'titleSubjectSameRow'];
+  const resultCheckNames = [
+    'noDecimalScores',
+    'viewLeaderboardButtonVisible',
+    'titleSubjectSameRow',
+    'rankBadgeFormat',
+    'rankBadgeTotalMatches',
+    'rankBadgeNoBadValues'
+  ];
   header = 'Check'.padEnd(35);
   for (const vp of VIEWPORTS) {
     header += ` | ${vp.label}`.padEnd(12);

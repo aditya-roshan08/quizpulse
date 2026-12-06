@@ -102,13 +102,18 @@ exports.getLeaderboard = async (req, res) => {
         if (userRole === 'student') {
             const myEntry = leaderboardData.find(e => e.user_id === userId);
             if (myEntry) {
+                // Check if this rank is shared (tied) with other students
+                const tiedCount = leaderboardData.filter(e =>
+                    e.rank === myEntry.rank && e.user_id !== userId
+                ).length;
                 me = {
                     rank: myEntry.rank,
                     name: myEntry.name,
                     score: myEntry.score,
                     total_marks: myEntry.total_marks,
                     percentage: myEntry.percentage,
-                    time_seconds: myEntry.time_seconds
+                    time_seconds: myEntry.time_seconds,
+                    tied: tiedCount > 0
                 };
             }
         }
@@ -119,7 +124,9 @@ exports.getLeaderboard = async (req, res) => {
                 subject: test.subject
             },
             leaderboard: top10,
-            me
+            me,
+            // total distinct students with finished attempts for this test
+            total_participants: leaderboardData.length
         });
     } catch (err) {
         console.error('Get leaderboard error:', err);
