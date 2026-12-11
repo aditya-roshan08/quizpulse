@@ -2,7 +2,7 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import api from '../api';
-import { Clock, Flag, Check, ChevronLeft, ChevronRight, X, AlertTriangle } from 'lucide-react';
+import { Clock, Flag, Check, ChevronLeft, ChevronRight, X, AlertTriangle, MousePointer2, Key } from 'lucide-react';
 
 export default function TestPage() {
     const { attemptId } = useParams();
@@ -30,23 +30,37 @@ export default function TestPage() {
     // Submit confirmation modal
     const [showSubmitModal, setShowSubmitModal] = useState(false);
 
-    // Tab-switch warning states
+    // Exam rules from server
+    const [leaveLimit, setLeaveLimit] = useState(1);
+    const [idleTimeoutSeconds, setIdleTimeoutSeconds] = useState(0);
+
+    // Focus/leave page tracking
     const [focusEventCount, setFocusEventCount] = useState(0);
     const [showFocusModal, setShowFocusModal] = useState(false);
-    const focusModalCountRef = useRef(0); // Track which warning number we're on
-    const awayStartRef = useRef(null);    // Timestamp when away episode started
-    const isAwayRef = useRef(false);      // Whether we're currently in an away episode
-    const hasWarnedRef = useRef(false);   // Whether we've already warned for current episode
-    const episodeSourceRef = useRef(null); // 'visibility' | 'blur' | null - which event started current episode
+    const focusModalCountRef = useRef(0);
+    const awayStartRef = useRef(null);
+    const isAwayRef = useRef(false);
+    const hasWarnedRef = useRef(false);
+    const episodeSourceRef = useRef(null);
+    const blurTimeoutRef = useRef(null);
+    const wasBlurredRef = useRef(false);
 
-    // Auto-submit when timer reaches 0 (defined early so timer effect can use it)
+    // Idle tracking
+    const [idleWarning, setIdleWarning] = useState(null); // { remaining: seconds }
+    const idleTimerRef = useRef(null);
+    const idleWarningTimerRef = useRef(null);
+    const lastActivityRef = useRef(Date.now());
+    const idleWarningSentRef = useRef(false);
+
+    // Auto-submit when timer reaches 0
     const handleAutoSubmit = useCallback(async () => {
-        if (submitted) return; // Already submitted
+        if (submitted) return;
         setSubmitted(true);
 
-        // Clear intervals
         if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
         if (syncIntervalRef.current) clearInterval(syncIntervalRef.current);
+        if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
+        if (idleWarningTimerRef.current) clearTimeout(idleWarningTimerRef.current);
 
         setSaveStatus('saving');
         setSaveError('Time is up! Submitting...');
@@ -56,30 +70,80 @@ export default function TestPage() {
             navigate(`/result/${attemptId}`);
         } catch (err) {
             console.error('Auto-submit failed:', err);
-            // Still navigate to result - server will finalize the attempt
             navigate(`/result/${attemptId}`);
         }
     }, [attemptId, navigate, submitted]);
 
-    // Tab-switch warning: send event to server and show modal
-    const handleFocusEvent = useCallback(async (awaySeconds) => {
-        if (awaySeconds < 1) return; // Ignore episodes shorter than 1 second
-
+    // Send event to server with keepalive
+    const sendEvent = useCallback(async (type, awaySeconds = 0) => {
+        if (autoSubmittedRef.current) return null;
         try {
-            const res = await api.post(`/attempts/${attemptId}/events`, {
-                type: 'left_page',
-                away_seconds: awaySeconds
+            const token = localStorage.getItem('token');
+            const response = await fetch(`/api/attempts/${attemptId}/events`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${token}`
+                },
+                body: JSON.stringify({ type, away_seconds: awaySeconds }),
+                keepalive: type === 'left_page' // Keepalive only for left_page
             });
-            // Update count from server response
-            setFocusEventCount(res.data.count);
+            const data = await response.json();
+            if (!response.ok) {
+                throw new Error(data.message || 'Event failed');
+            }
+            return data;
         } catch (err) {
-            console.error('Failed to record focus event:', err);
+            console.error(`Failed to send ${type} event:`, err);
+            return null;
         }
     }, [attemptId]);
 
-    // Handle visibility change (tab switch, minimize, etc.) - PRIMARY detector
+    // Handle focus event response
+    const handleFocusEventResponse = useCallback(async (awaySeconds) => {
+        const result = await sendEvent('left_page', awaySeconds);
+        if (!result) return;
+
+        if (result.auto_submitted) {
+            autoSubmittedRef.current = true;
+            if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
+            if (syncIntervalRef.current) clearInterval(syncIntervalRef.current);
+            if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
+            if (idleWarningTimerRef.current) clearTimeout(idleWarningTimerRef.current);
+
+            // Show auto-submit overlay briefly, then navigate
+            setSaveStatus('saving');
+            setSaveError('You left the test page. Submitting automatically...');
+            setTimeout(() => navigate(`/result/${attemptId}`), 1000);
+            return;
+        }
+
+        // Not auto-submitted - update count and show modal when user returns
+        setFocusEventCount(result.count);
+        focusModalCountRef.current = result.count;
+    }, [attemptId, navigate, sendEvent]);
+
+    // Handle idle event response
+    const handleIdleEventResponse = useCallback(async (type) => {
+        const result = await sendEvent(type);
+        if (!result) return;
+
+        if (result.auto_submitted) {
+            autoSubmittedRef.current = true;
+            if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
+            if (syncIntervalRef.current) clearInterval(syncIntervalRef.current);
+            if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
+            if (idleWarningTimerRef.current) clearTimeout(idleWarningTimerRef.current);
+
+            setIdleWarning(null);
+            setSaveStatus('saving');
+            setSaveError('No activity detected. Submitting automatically...');
+            setTimeout(() => navigate(`/result/${attemptId}`), 1000);
+        }
+    }, [attemptId, navigate, sendEvent]);
+
+    // Handle visibility change (tab switch, minimize) - PRIMARY detector
     const handleVisibilityChange = useCallback(() => {
-        // Don't track if: submit modal open, auto-submit overlay showing, submitting, or finished
         if (showSubmitModal || autoSubmittedRef.current || submitted || secondsRemaining === null || secondsRemaining <= 0) {
             return;
         }
@@ -87,7 +151,7 @@ export default function TestPage() {
         const now = Date.now();
 
         if (document.hidden) {
-            // Page became hidden - start away episode (only if not already tracking from blur)
+            // Page became hidden - start away episode
             if (!isAwayRef.current && episodeSourceRef.current !== 'blur') {
                 isAwayRef.current = true;
                 awayStartRef.current = now;
@@ -95,28 +159,24 @@ export default function TestPage() {
                 episodeSourceRef.current = 'visibility';
             }
         } else {
-            // Page became visible - end away episode if we were away (and we started it)
+            // Page became visible - end away episode
             if (isAwayRef.current && awayStartRef.current && episodeSourceRef.current === 'visibility') {
                 const awayMs = now - awayStartRef.current;
-                const awaySeconds = Math.floor(awayMs / 1000); // Use floor so <1000ms = 0 seconds
+                const awaySeconds = Math.floor(awayMs / 1000);
                 isAwayRef.current = false;
                 awayStartRef.current = null;
                 episodeSourceRef.current = null;
 
                 if (awaySeconds >= 1 && !hasWarnedRef.current) {
                     hasWarnedRef.current = true;
-                    handleFocusEvent(awaySeconds);
-                    // Increment local count for modal display
-                    focusModalCountRef.current += 1;
-                    setShowFocusModal(true);
+                    handleFocusEventResponse(awaySeconds);
                 }
             }
         }
-    }, [showSubmitModal, submitted, secondsRemaining, handleFocusEvent]);
+    }, [showSubmitModal, submitted, secondsRemaining, handleFocusEventResponse]);
 
-    // Handle window blur/focus (BACKUP detector - only used if visibilitychange didn't fire)
+    // Handle window blur (BACKUP detector)
     const handleBlur = useCallback(() => {
-        // Don't track if: submit modal open, auto-submit overlay showing, submitting, or finished
         if (showSubmitModal || autoSubmittedRef.current || submitted || secondsRemaining === null || secondsRemaining <= 0) {
             return;
         }
@@ -125,43 +185,97 @@ export default function TestPage() {
 
         // Only start if not already away AND visibilitychange isn't tracking
         if (!isAwayRef.current && episodeSourceRef.current !== 'visibility') {
-            isAwayRef.current = true;
-            awayStartRef.current = now;
-            hasWarnedRef.current = false;
-            episodeSourceRef.current = 'blur';
+            // Wait 1500ms to ignore quick blur from browser buttons
+            blurTimeoutRef.current = setTimeout(() => {
+                if (!isAwayRef.current && episodeSourceRef.current !== 'visibility') {
+                    isAwayRef.current = true;
+                    awayStartRef.current = now;
+                    hasWarnedRef.current = false;
+                    episodeSourceRef.current = 'blur';
+                    wasBlurredRef.current = true;
+                }
+            }, 1500);
         }
     }, [showSubmitModal, submitted, secondsRemaining]);
 
     const handleFocus = useCallback(() => {
-        // Don't track if: submit modal open, auto-submit overlay showing, submitting, or finished
         if (showSubmitModal || autoSubmittedRef.current || submitted || secondsRemaining === null || secondsRemaining <= 0) {
             return;
         }
 
+        // Clear any pending blur timeout
+        if (blurTimeoutRef.current) {
+            clearTimeout(blurTimeoutRef.current);
+            blurTimeoutRef.current = null;
+        }
+
         const now = Date.now();
 
-        // Only end if we started this episode via blur
-        if (isAwayRef.current && awayStartRef.current && episodeSourceRef.current === 'blur') {
+        // Only end if we started this episode via blur (and it passed the 1500ms threshold)
+        if (isAwayRef.current && awayStartRef.current && episodeSourceRef.current === 'blur' && wasBlurredRef.current) {
             const awayMs = now - awayStartRef.current;
-            const awaySeconds = Math.floor(awayMs / 1000); // Use floor so <1000ms = 0 seconds
+            const awaySeconds = Math.floor(awayMs / 1000);
             isAwayRef.current = false;
             awayStartRef.current = null;
             episodeSourceRef.current = null;
+            wasBlurredRef.current = false;
 
             if (awaySeconds >= 1 && !hasWarnedRef.current) {
                 hasWarnedRef.current = true;
-                handleFocusEvent(awaySeconds);
-                focusModalCountRef.current += 1;
-                setShowFocusModal(true);
+                handleFocusEventResponse(awaySeconds);
             }
+        } else if (!wasBlurredRef.current) {
+            // Quick blur (< 1500ms) - ignore
+            wasBlurredRef.current = false;
         }
-    }, [showSubmitModal, submitted, secondsRemaining, handleFocusEvent]);
+    }, [showSubmitModal, submitted, secondsRemaining, handleFocusEventResponse]);
+
+    // Activity detection for idle tracking
+    const handleActivity = useCallback(() => {
+        if (autoSubmittedRef.current || submitted || secondsRemaining === null || secondsRemaining <= 0) {
+            return;
+        }
+        if (idleTimeoutSeconds <= 0) return;
+
+        const now = Date.now();
+        // Throttle: only process once per 500ms
+        if (now - lastActivityRef.current < 500) return;
+        lastActivityRef.current = now;
+
+        // Reset idle timer
+        if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
+        if (idleWarningTimerRef.current) clearTimeout(idleWarningTimerRef.current);
+        setIdleWarning(null);
+        idleWarningSentRef.current = false;
+
+        // Set new idle timer: trigger warning at (idleTimeoutSeconds - 10) seconds
+        const warningDelay = (idleTimeoutSeconds - 10) * 1000;
+        if (warningDelay > 0) {
+            idleTimerRef.current = setTimeout(() => {
+                if (autoSubmittedRef.current || submitted) return;
+                setIdleWarning({ remaining: 10 });
+                idleWarningSentRef.current = true;
+                handleIdleEventResponse('idle_warning');
+
+                // Start countdown from 10
+                let countdown = 10;
+                idleWarningTimerRef.current = setInterval(() => {
+                    countdown--;
+                    if (countdown <= 0) {
+                        clearInterval(idleWarningTimerRef.current);
+                        handleIdleEventResponse('idle_timeout');
+                    } else if (!autoSubmittedRef.current && !submitted) {
+                        setIdleWarning({ remaining: countdown });
+                    }
+                }, 1000);
+            }, warningDelay);
+        }
+    }, [idleTimeoutSeconds, submitted, secondsRemaining, handleIdleEventResponse]);
 
     // Attach/detach focus/blur and visibilitychange listeners
     useEffect(() => {
-        if (secondsRemaining === null) return; // Not loaded yet
+        if (secondsRemaining === null) return;
 
-        // Add event listeners
         document.addEventListener('visibilitychange', handleVisibilityChange);
         window.addEventListener('blur', handleBlur);
         window.addEventListener('focus', handleFocus);
@@ -170,33 +284,52 @@ export default function TestPage() {
             document.removeEventListener('visibilitychange', handleVisibilityChange);
             window.removeEventListener('blur', handleBlur);
             window.removeEventListener('focus', handleFocus);
+            if (blurTimeoutRef.current) clearTimeout(blurTimeoutRef.current);
         };
     }, [secondsRemaining, handleVisibilityChange, handleBlur, handleFocus]);
 
-    // Fetch attempt details (includes questions + saved answers) on mount
+    // Attach/detach activity listeners for idle tracking
+    useEffect(() => {
+        if (secondsRemaining === null || idleTimeoutSeconds <= 0) return;
+
+        const events = ['mousemove', 'mousedown', 'pointerdown', 'keydown', 'touchstart', 'wheel', 'scroll', 'click'];
+        events.forEach(evt => window.addEventListener(evt, handleActivity, { passive: true }));
+
+        // Initialize idle timer on mount
+        handleActivity();
+
+        return () => {
+            events.forEach(evt => window.removeEventListener(evt, handleActivity));
+            if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
+            if (idleWarningTimerRef.current) clearTimeout(idleWarningTimerRef.current);
+        };
+    }, [secondsRemaining, idleTimeoutSeconds, handleActivity]);
+
+    // Fetch attempt details on mount
     useEffect(() => {
         const fetchAttempt = async () => {
             try {
                 const res = await api.get(`/attempts/${attemptId}`);
 
-                // Handle auto-submitted response (when server auto-finishes expired attempt)
+                // Handle auto-submitted response
                 if (res.data.auto_submitted) {
-                    // Server auto-submitted the attempt, redirect to result page
                     navigate(`/result/${attemptId}`);
                     return;
                 }
 
                 setData(res.data);
-                // Ensure seconds_remaining is a number (not string) and not negative
                 const secs = Math.max(0, Number(res.data.seconds_remaining) || 0);
                 setSecondsRemaining(secs);
-                // Restore current question index from sessionStorage if available
+                setLeaveLimit(res.data.leave_limit ?? 1);
+                setIdleTimeoutSeconds(res.data.idle_timeout_seconds ?? 0);
+                setFocusEventCount(res.data.left_count ?? 0);
+                focusModalCountRef.current = res.data.left_count ?? 0;
+
                 const savedIndex = sessionStorage.getItem(`attempt_${attemptId}_index`);
                 if (savedIndex !== null) {
                     setCurrentIndex(parseInt(savedIndex, 10));
                 }
             } catch (err) {
-                // Handle specific error cases from backend
                 if (err.response?.status === 404) {
                     setError('Attempt not found');
                 } else if (err.response?.status === 403) {
@@ -206,11 +339,9 @@ export default function TestPage() {
                     const finished = err.response?.data?.finished;
                     const timeExpired = err.response?.data?.time_expired;
                     if (finished) {
-                        // Redirect to result page for finished attempts
                         navigate(`/result/${attemptId}`);
                         return;
                     } else if (timeExpired) {
-                        // Time expired - still allow viewing, timer will be 0
                         setError(`${msg}. Time has expired.`);
                         setSecondsRemaining(0);
                     } else {
@@ -226,20 +357,18 @@ export default function TestPage() {
         fetchAttempt();
     }, [attemptId, navigate]);
 
-    // Save current index to sessionStorage whenever it changes
+    // Save current index to sessionStorage
     useEffect(() => {
         if (data) {
             sessionStorage.setItem(`attempt_${attemptId}_index`, currentIndex.toString());
         }
     }, [currentIndex, attemptId, data]);
 
-    // Timer countdown: decrement every second
+    // Timer countdown
     useEffect(() => {
-        // Don't start timer until secondsRemaining is loaded (not null)
         if (secondsRemaining === null) return;
 
         if (secondsRemaining <= 0) {
-            // Time's up - auto submit once (use ref to prevent double fire)
             if (!autoSubmittedRef.current) {
                 autoSubmittedRef.current = true;
                 handleAutoSubmit();
@@ -249,10 +378,9 @@ export default function TestPage() {
 
         timerIntervalRef.current = setInterval(() => {
             setSecondsRemaining(prev => {
-                if (prev === null) return prev; // Safety check
+                if (prev === null) return prev;
                 const next = prev - 1;
                 if (next <= 0) {
-                    // Time's up - auto submit once
                     if (!autoSubmittedRef.current) {
                         autoSubmittedRef.current = true;
                         handleAutoSubmit();
@@ -268,24 +396,23 @@ export default function TestPage() {
         };
     }, [secondsRemaining, handleAutoSubmit]);
 
-    // Timer color based on remaining time
+    // Timer color
     useEffect(() => {
-        if (secondsRemaining === null) return; // Not loaded yet
-        if (secondsRemaining <= 60) setTimerColor('danger');      // Red under 1 min
-        else if (secondsRemaining <= 300) setTimerColor('warning'); // Orange under 5 min
+        if (secondsRemaining === null) return;
+        if (secondsRemaining <= 60) setTimerColor('danger');
+        else if (secondsRemaining <= 300) setTimerColor('warning');
         else setTimerColor('normal');
     }, [secondsRemaining]);
 
-    // Sync with server every 30 seconds to correct timer drift
+    // Sync with server every 30 seconds
     useEffect(() => {
-        if (secondsRemaining === null) return; // Not loaded yet
+        if (secondsRemaining === null) return;
 
         syncIntervalRef.current = setInterval(async () => {
             if (secondsRemaining <= 0 || submitted) return;
             try {
                 const res = await api.get(`/attempts/${attemptId}`);
 
-                // Handle auto-submitted response during sync
                 if (res.data.auto_submitted) {
                     if (syncIntervalRef.current) clearInterval(syncIntervalRef.current);
                     if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
@@ -294,14 +421,13 @@ export default function TestPage() {
                 }
 
                 const serverSecs = Math.max(0, Number(res.data.seconds_remaining) || 0);
-                // Only correct if server time differs significantly (more than 2 seconds)
                 if (Math.abs(serverSecs - secondsRemaining) > 2) {
                     setSecondsRemaining(serverSecs);
                 }
-                // Also refresh answers in case of concurrent updates
                 setData(res.data);
+                setFocusEventCount(res.data.left_count ?? 0);
+                focusModalCountRef.current = res.data.left_count ?? 0;
             } catch (err) {
-                // Ignore sync errors - timer continues locally
                 console.warn('Timer sync failed:', err.message);
             }
         }, 30000);
@@ -311,16 +437,15 @@ export default function TestPage() {
         };
     }, [attemptId, secondsRemaining, submitted, navigate]);
 
-    // Re-sync timer when tab becomes visible again (handles inactive tab)
+    // Re-sync timer when tab becomes visible
     useEffect(() => {
-        if (secondsRemaining === null) return; // Not loaded yet
+        if (secondsRemaining === null) return;
 
-        const handleVisibilityChange = async () => {
+        const handleVisibilitySync = async () => {
             if (document.visibilityState === 'visible' && !submitted && secondsRemaining > 0) {
                 try {
                     const res = await api.get(`/attempts/${attemptId}`);
 
-                    // Handle auto-submitted response
                     if (res.data.auto_submitted) {
                         if (syncIntervalRef.current) clearInterval(syncIntervalRef.current);
                         if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
@@ -329,23 +454,23 @@ export default function TestPage() {
                     }
 
                     const serverSecs = Math.max(0, Number(res.data.seconds_remaining) || 0);
-                    // Correct timer if server time differs significantly
                     if (Math.abs(serverSecs - secondsRemaining) > 2) {
                         setSecondsRemaining(serverSecs);
                     }
-                    // Refresh answers
                     setData(res.data);
+                    setFocusEventCount(res.data.left_count ?? 0);
+                    focusModalCountRef.current = res.data.left_count ?? 0;
                 } catch (err) {
                     console.warn('Visibility sync failed:', err.message);
                 }
             }
         };
 
-        document.addEventListener('visibilitychange', handleVisibilityChange);
-        return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
+        document.addEventListener('visibilitychange', handleVisibilitySync);
+        return () => document.removeEventListener('visibilitychange', handleVisibilitySync);
     }, [attemptId, secondsRemaining, submitted, navigate]);
 
-    // Optimistic update helper: update data.answers locally immediately
+    // Optimistic update helpers
     const updateAnswerOptimistic = useCallback((q_id, selected_option, is_marked) => {
         setData(prev => {
             if (!prev) return prev;
@@ -361,7 +486,6 @@ export default function TestPage() {
         });
     }, []);
 
-    // Rollback helper: restore previous answer state on API error
     const rollbackAnswer = useCallback((q_id, previousAnswer) => {
         setData(prev => {
             if (!prev) return prev;
@@ -376,14 +500,12 @@ export default function TestPage() {
         });
     }, []);
 
-    // Auto-save function: calls PUT /attempts/:id/answer with optimistic update
     const saveAnswer = useCallback(async (q_id, selected_option, is_marked) => {
-        if (!data) return; // Not loaded yet
+        if (!data) return;
 
         const key = String(q_id);
         const previousAnswer = data.answers?.[key] ?? null;
 
-        // Optimistic update: update UI immediately
         updateAnswerOptimistic(q_id, selected_option, is_marked);
 
         setSaving(true);
@@ -399,7 +521,6 @@ export default function TestPage() {
             setSaveStatus('saved');
             setTimeout(() => setSaveStatus(''), 2000);
         } catch (err) {
-            // Rollback on error
             rollbackAnswer(q_id, previousAnswer);
             setSaveStatus('error');
             const msg = err.response?.data?.message || 'Failed to save answer';
@@ -410,34 +531,31 @@ export default function TestPage() {
         }
     }, [attemptId, data, updateAnswerOptimistic, rollbackAnswer]);
 
-    // Submit attempt: calls POST /attempts/:id/submit
     const handleSubmit = useCallback(async () => {
         if (submitted) return;
         setSubmitted(true);
 
-        // Clear intervals
         if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
         if (syncIntervalRef.current) clearInterval(syncIntervalRef.current);
+        if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
+        if (idleWarningTimerRef.current) clearTimeout(idleWarningTimerRef.current);
 
         setSaving(true);
         setSaveStatus('saving');
 
         try {
             await api.post(`/attempts/${attemptId}/submit`);
-            // Navigate to result page
             navigate(`/result/${attemptId}`);
         } catch (err) {
             console.error('Submit failed:', err);
-            // Even if submit fails, navigate to result - server will finalize the attempt
             navigate(`/result/${attemptId}`);
         } finally {
             setSaving(false);
         }
     }, [attemptId, navigate, submitted]);
 
-    // Handlers for student actions on a question
     const handleOptionSelect = (q_id, option) => {
-        if (secondsRemaining === null || secondsRemaining <= 0) return; // Don't allow changes before load or after time up
+        if (secondsRemaining === null || secondsRemaining <= 0) return;
         const saved = data?.answers?.[String(q_id)] || {};
         saveAnswer(q_id, option, saved.is_marked || false);
     };
@@ -455,13 +573,11 @@ export default function TestPage() {
         saveAnswer(q_id, null, saved.is_marked || false);
     };
 
-    // Open submit confirmation modal
     const handleSubmitClick = () => {
         if (secondsRemaining === null || secondsRemaining <= 0) return;
         setShowSubmitModal(true);
     };
 
-    // Navigation handlers
     const goPrev = () => {
         if (currentIndex > 0) setCurrentIndex(i => i - 1);
     };
@@ -476,7 +592,6 @@ export default function TestPage() {
         }
     };
 
-    // Calculate summary counts
     const getSummary = () => {
         if (!data?.questions || !data?.answers) return { answered: 0, marked: 0, notAnswered: 0 };
         let answered = 0, marked = 0, notAnswered = 0;
@@ -504,17 +619,18 @@ export default function TestPage() {
         return () => {
             if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
             if (syncIntervalRef.current) clearInterval(syncIntervalRef.current);
+            if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
+            if (idleWarningTimerRef.current) clearTimeout(idleWarningTimerRef.current);
+            if (blurTimeoutRef.current) clearTimeout(blurTimeoutRef.current);
         };
     }, []);
 
-    // Format seconds as MM:SS
     const formatTime = (secs) => {
         const m = Math.floor(secs / 60).toString().padStart(2, '0');
         const s = (secs % 60).toString().padStart(2, '0');
         return `${m}:${s}`;
     };
 
-    // Render helpers
     const currentQuestion = data?.questions?.[currentIndex];
     const summary = getSummary();
     const totalQuestions = data?.questions?.length || 0;
@@ -522,7 +638,6 @@ export default function TestPage() {
     const markedCount = summary.marked;
     const progressPercent = totalQuestions > 0 ? Math.round((answeredCount / totalQuestions) * 100) : 0;
 
-    // Timer color class for pill
     const timerPillClass = secondsRemaining <= 60 ? 'danger' : secondsRemaining <= 300 ? 'warning' : '';
 
     // Loading state
@@ -537,7 +652,7 @@ export default function TestPage() {
         );
     }
 
-    // Error state (no data)
+    // Error state
     if (error && !data) {
         return (
             <div className="test-error">
@@ -565,7 +680,7 @@ export default function TestPage() {
         );
     }
 
-    // Wait for timer to load from server
+    // Wait for timer
     if (secondsRemaining === null) {
         return (
             <div className="test-loading">
@@ -579,14 +694,35 @@ export default function TestPage() {
 
     const isLastQuestion = currentIndex === totalQuestions - 1;
 
+    // Focus modal text based on leave_limit
+    const getFocusModalText = () => {
+        const count = focusModalCountRef.current;
+        if (leaveLimit === 0) {
+            return 'This was recorded and can be reviewed by your teacher.';
+        }
+        if (count < leaveLimit) {
+            return `Leave ${count} of ${leaveLimit}. If you leave ${leaveLimit} times your test is submitted automatically.`;
+        }
+        return `Warning ${count}: leaving the test page again is recorded.`;
+    };
+
     return (
         <div className="test-page">
-            {/* Auto-submit overlay (full screen) */}
+            {/* Auto-submit overlay */}
             {autoSubmittedRef.current && secondsRemaining <= 0 && (
                 <div className="autosubmit-overlay" role="alert" aria-live="assertive">
                     <div className="spinner" />
                     <h3>Time is up!</h3>
                     <p>Submitting your test automatically...</p>
+                </div>
+            )}
+
+            {/* Auto-submit overlay for left_page/idle */}
+            {autoSubmittedRef.current && secondsRemaining > 0 && (
+                <div className="autosubmit-overlay" role="alert" aria-live="assertive">
+                    <div className="spinner" />
+                    <h3>Test Submitted Automatically</h3>
+                    <p>{saveError || 'Your test was submitted automatically.'}</p>
                 </div>
             )}
 
@@ -596,11 +732,21 @@ export default function TestPage() {
                     <div className="test-topbar-left">
                         <h1 className="test-topbar-title">{data.test_title}</h1>
                         <span className="badge badge-primary test-topbar-subject">{data.subject}</span>
-                        {/* Focus event badge - shows after first warning */}
+                        {/* Focus event badge */}
                         {focusEventCount > 0 && (
                             <span className="badge badge-warning test-focus-badge ml-2" role="status" aria-live="polite">
                                 <AlertTriangle className="icon-xs mr-1" aria-hidden="true" />
-                                Left page: {focusEventCount} time{focusEventCount > 1 ? 's' : ''}
+                                {leaveLimit > 0
+                                    ? `Left page: ${focusEventCount}/${leaveLimit}`
+                                    : `Left page: ${focusEventCount}`}
+                            </span>
+                        )}
+                        {/* Idle warning badge */}
+                        {idleWarning && (
+                            <span className="badge badge-danger test-idle-badge ml-2" role="status" aria-live="polite">
+                                <MousePointer2 className="icon-xs mr-1" aria-hidden="true" />
+                                <Key className="icon-xs mr-1" aria-hidden="true" />
+                                No activity: {idleWarning.remaining}s
                             </span>
                         )}
                     </div>
@@ -611,7 +757,7 @@ export default function TestPage() {
                         </div>
                         <button
                             onClick={handleSubmitClick}
-                            disabled={secondsRemaining <= 0 || submitted}
+                            disabled={secondsRemaining <= 0 || submitted || autoSubmittedRef.current}
                             className="btn btn-primary"
                             aria-label="Submit test"
                         >
@@ -633,27 +779,24 @@ export default function TestPage() {
                 </div>
             </div>
 
-            {/* Main Content: Question Panel + Palette Sidebar */}
+            {/* Main Content */}
             <main className="test-content" role="main">
-                {/* Question Panel (Left Column) */}
+                {/* Question Panel */}
                 <section className="question-panel" aria-label="Question">
                     {currentQuestion && (
                         <article className="question-card">
-                            {/* Question Header */}
                             <div className="question-card-header">
                                 <span className="question-number-badge">Question {currentIndex + 1} of {totalQuestions}</span>
                                 <span className="question-marks-badge">{currentQuestion.marks} mark{currentQuestion.marks > 1 ? 's' : ''}</span>
                             </div>
 
-                            {/* Question Text */}
                             <p className="question-text">{currentQuestion.question_text}</p>
 
-                            {/* Option Cards */}
                             <div className="options-grid">
                                 {['A', 'B', 'C', 'D'].map((opt) => {
                                     const saved = data.answers?.[String(currentQuestion.q_id)];
                                     const isSelected = saved?.selected_option === opt;
-                                    const disabled = saving || secondsRemaining === null || secondsRemaining <= 0;
+                                    const disabled = saving || secondsRemaining === null || secondsRemaining <= 0 || autoSubmittedRef.current;
 
                                     return (
                                         <button
@@ -673,12 +816,11 @@ export default function TestPage() {
                                 })}
                             </div>
 
-                            {/* Question Footer */}
                             <div className="question-footer">
                                 <div className="question-nav">
                                     <button
                                         onClick={goPrev}
-                                        disabled={currentIndex === 0 || secondsRemaining === null || secondsRemaining <= 0}
+                                        disabled={currentIndex === 0 || secondsRemaining === null || secondsRemaining <= 0 || autoSubmittedRef.current}
                                         className="btn btn-secondary btn-sm"
                                         aria-label="Previous question"
                                     >
@@ -688,7 +830,7 @@ export default function TestPage() {
 
                                     <button
                                         onClick={() => handleMarkToggle(currentQuestion.q_id)}
-                                        disabled={secondsRemaining === null || secondsRemaining <= 0}
+                                        disabled={secondsRemaining === null || secondsRemaining <= 0 || autoSubmittedRef.current}
                                         className={`btn btn-secondary btn-sm ${data.answers?.[String(currentQuestion.q_id)]?.is_marked ? 'btn-warning' : ''}`}
                                         aria-pressed={data.answers?.[String(currentQuestion.q_id)]?.is_marked}
                                         aria-label={data.answers?.[String(currentQuestion.q_id)]?.is_marked ? 'Unmark for review' : 'Mark for review'}
@@ -699,7 +841,7 @@ export default function TestPage() {
 
                                     <button
                                         onClick={() => handleClear(currentQuestion.q_id)}
-                                        disabled={!data.answers?.[String(currentQuestion.q_id)]?.selected_option || secondsRemaining === null || secondsRemaining <= 0}
+                                        disabled={!data.answers?.[String(currentQuestion.q_id)]?.selected_option || secondsRemaining === null || secondsRemaining <= 0 || autoSubmittedRef.current}
                                         className="btn btn-ghost btn-sm"
                                         aria-label="Clear answer"
                                     >
@@ -713,7 +855,7 @@ export default function TestPage() {
                                     ) : (
                                         <button
                                             onClick={goNext}
-                                            disabled={secondsRemaining === null || secondsRemaining <= 0}
+                                            disabled={secondsRemaining === null || secondsRemaining <= 0 || autoSubmittedRef.current}
                                             className="btn btn-primary btn-sm"
                                             aria-label="Next question"
                                         >
@@ -723,7 +865,6 @@ export default function TestPage() {
                                     )}
                                 </div>
 
-                                {/* Save Status Inline */}
                                 {saveStatus && (
                                     <div className={`save-status-inline ${saveStatus}`} role="status" aria-live="polite">
                                         {saveStatus === 'saving' && (
@@ -751,11 +892,10 @@ export default function TestPage() {
                     )}
                 </section>
 
-                {/* Palette Sidebar (Right Column) */}
+                {/* Palette Sidebar */}
                 <aside className="palette-sidebar" aria-label="Question palette">
                     <div className="palette-header">
                         <h2 className="palette-title">Question Palette</h2>
-                        {/* Counts as pills - single row below title */}
                         <div className="palette-counts" role="status" aria-live="polite">
                             <span className="palette-count-pill answered">
                                 <span className="palette-count-dot" aria-hidden="true" />
@@ -772,12 +912,10 @@ export default function TestPage() {
                         </div>
                     </div>
 
-                    {/* Legend - only show Current indicator (others shown in counts above) */}
                     <div className="palette-legend" role="img" aria-label="Palette color legend">
                         <span className="legend-item"><span className="legend-color current"></span> Current Question</span>
                     </div>
 
-                    {/* Grid of question buttons */}
                     <div className="palette-grid" role="list" aria-label="Questions">
                         {data.questions.map((q, index) => {
                             const ans = data.answers?.[String(q.q_id)];
@@ -785,23 +923,18 @@ export default function TestPage() {
                             const isMarked = !!ans?.is_marked;
                             const isCurrent = index === currentIndex;
 
-                            // Determine base status class (for non-current questions)
                             let statusClass = 'not-answered';
                             if (isMarked) statusClass = 'marked';
                             else if (isAnswered) statusClass = 'answered';
 
-                            // For current question: combine status with current
-                            // We'll use CSS to handle: current keeps status color + indigo ring
                             const className = `palette-btn ${statusClass}${isCurrent ? ' current' : ''}`;
-
-                            // For answered+marked current: add a green dot indicator
                             const showGreenDot = isCurrent && isAnswered && isMarked;
 
                             return (
                                 <button
                                     key={q.q_id}
                                     onClick={() => goToQuestion(index)}
-                                    disabled={secondsRemaining === null || secondsRemaining <= 0}
+                                    disabled={secondsRemaining === null || secondsRemaining <= 0 || autoSubmittedRef.current}
                                     className={className}
                                     aria-current={isCurrent ? 'true' : 'false'}
                                     aria-label={`Question ${index + 1}${isAnswered ? ', answered' : ''}${isMarked ? ', marked for review' : ''}${isCurrent ? ', current' : ''}`}
@@ -827,7 +960,7 @@ export default function TestPage() {
                             <button onClick={() => setShowSubmitModal(false)} className="btn btn-secondary">
                                 Cancel
                             </button>
-                            <button onClick={() => { setShowSubmitModal(false); handleSubmit(); }} className="btn btn-primary" disabled={submitted}>
+                            <button onClick={() => { setShowSubmitModal(false); handleSubmit(); }} className="btn btn-primary" disabled={submitted || autoSubmittedRef.current}>
                                 {submitted ? 'Submitting...' : 'Yes, Submit'}
                             </button>
                         </div>
@@ -843,16 +976,27 @@ export default function TestPage() {
                             <AlertTriangle className="icon-lg" />
                         </div>
                         <h3 id="focus-modal-title">You left the test page</h3>
-                        {focusModalCountRef.current <= 3 ? (
-                            <p className="modal-text">Warning {focusModalCountRef.current} of 3. Leaving the test page is recorded and can be reviewed by your teacher.</p>
-                        ) : (
-                            <p className="modal-text">Warning {focusModalCountRef.current}: leaving the test page again is recorded.</p>
-                        )}
+                        <p className="modal-text">{getFocusModalText()}</p>
                         <div className="modal-actions">
                             <button onClick={() => setShowFocusModal(false)} className="btn btn-primary">
                                 OK, continue
                             </button>
                         </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Idle Warning Banner */}
+            {idleWarning && (
+                <div className="idle-warning-banner" role="alert" aria-live="assertive">
+                    <div className="idle-warning-content">
+                        <span className="idle-warning-icon">
+                            <MousePointer2 className="icon-sm" aria-hidden="true" />
+                            <Key className="icon-sm" aria-hidden="true" />
+                        </span>
+                        <span className="idle-warning-text">
+                            No activity detected. Your test will be submitted in <strong>{idleWarning.remaining}</strong> seconds. Move the mouse or press a key to continue.
+                        </span>
                     </div>
                 </div>
             )}

@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import api from '../api';
 import Navbar from '../components/Navbar';
-import { Check, X, Circle, ArrowLeft, RotateCcw, Filter, Trophy, Award, AlertTriangle } from 'lucide-react';
+import { Check, X, Circle, ArrowLeft, RotateCcw, Filter, Trophy, Award, AlertTriangle, Clock, Info } from 'lucide-react';
 
 export default function ResultPage() {
     const { attemptId } = useParams();
@@ -284,8 +284,34 @@ export default function ResultPage() {
                         </div>
                     </section>
 
-                    {/* Focus Events Notice */}
-                    {result.focus_events && result.focus_events > 0 && (
+                    {/* Submit Reason Notices */}
+                    {result.submit_reason && result.submit_reason !== 'manual' && (
+                        <div className="alert alert-warning result-submit-notice" role="alert">
+                            <AlertTriangle className="icon-sm flex-shrink-0 mt-0-5" aria-hidden="true" />
+                            <span>
+                                {result.submit_reason === 'left_page' && (
+                                    <>Your test was submitted automatically because you left the test page.</>
+                                )}
+                                {result.submit_reason === 'idle' && (
+                                    <>Your test was submitted automatically because no activity was detected.</>
+                                )}
+                                {result.submit_reason === 'time_up' && (
+                                    <>Time ran out, so your test was submitted automatically.</>
+                                )}
+                            </span>
+                        </div>
+                    )}
+
+                    {/* Left page count notice (if left_count > 0 and reason is not 'left_page') */}
+                    {result.left_count > 0 && result.submit_reason !== 'left_page' && (
+                        <div className="alert alert-info result-left-count-notice" role="alert">
+                            <Info className="icon-sm flex-shrink-0 mt-0-5" aria-hidden="true" />
+                            <span>You left the test page {result.left_count} time{result.left_count > 1 ? 's' : ''} during this test.</span>
+                        </div>
+                    )}
+
+                    {/* Focus Events Notice (legacy - for backward compatibility) */}
+                    {result.focus_events && result.focus_events > 0 && !result.left_count && (
                         <div className="alert alert-warning result-focus-notice" role="alert">
                             <AlertTriangle className="icon-sm flex-shrink-0 mt-0-5" aria-hidden="true" />
                             <span>You left the test page {result.focus_events} time{result.focus_events > 1 ? 's' : ''} during this test.</span>

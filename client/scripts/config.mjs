@@ -93,9 +93,9 @@ export async function setAuthInBrowser(page, token, role) {
   }, { token, userId, name, email, role });
 }
 
-export async function waitForPageLoad(page, selector) {
+export async function waitForPageLoad(page, selector, timeout = 30000) {
   try {
-    await page.waitForSelector(selector, { timeout: 30000 });
+    await page.waitForSelector(selector, { timeout });
     await page.waitForLoadState('networkidle');
     await page.waitForTimeout(2000);
   } catch (e) {

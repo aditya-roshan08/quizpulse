@@ -2,16 +2,21 @@
 const pool = require('../config/db');
 
 /**
- * Helper: Finalize an attempt if its deadline has passed.
+ * Helper: Finalize an attempt with a given reason.
  * - All time math done in SQL (no JavaScript Date) to avoid timezone offsets
- * - Checks if attempt is unfinished (end_time IS NULL) AND deadline (start_time + duration_min) has passed
- * - Scores saved answers (case-insensitive compare)
- * - Saves score and end_time = deadline in one transaction
- * - Idempotent: if end_time is already set, does nothing
- * Returns: { finalized: true, score, end_time, correct, wrong, unanswered, totalMarks } if finalized, { finalized: false } if not needed, or throws error
+ * - Uses single UPDATE joined to tests table
+ * - If end_time IS NULL: scores saved answers (case-insensitive), sets end_time = LEAST(NOW(), deadline) and submit_reason = reason
+ * - Idempotent: if end_time is already set, does nothing (returns { finalized: false })
+ * - Reasons: 'manual', 'time_up', 'left_page', 'idle'
+ * Returns: { finalized: true, score, end_time, submit_reason, correct, wrong, unanswered, totalMarks } if finalized, { finalized: false } if already finished
  */
-async function finalizeAttemptIfExpired(attemptId) {
-    // Use a transaction to ensure atomicity
+async function finalizeAttempt(attemptId, reason) {
+    // Validate reason
+    const validReasons = ['manual', 'time_up', 'left_page', 'idle'];
+    if (!validReasons.includes(reason)) {
+        throw new Error('Invalid submit reason');
+    }
+
     const conn = await pool.getConnection();
     try {
         await conn.beginTransaction();
@@ -39,21 +44,7 @@ async function finalizeAttemptIfExpired(attemptId) {
             return { finalized: false };
         }
 
-        // Check if deadline has passed: NOW() >= start_time + duration_min minutes
-        const [timeCheck] = await conn.query(
-            `SELECT CASE WHEN NOW() >= DATE_ADD(a.start_time, INTERVAL t.duration_min MINUTE) THEN 1 ELSE 0 END as deadline_passed
-             FROM attempts a JOIN tests t ON t.test_id = a.test_id
-             WHERE a.attempt_id = ?`,
-            [attemptId]
-        );
-
-        if (timeCheck[0].deadline_passed === 0) {
-            // Deadline not yet passed
-            await conn.commit();
-            return { finalized: false };
-        }
-
-        // Deadline passed - score the attempt
+        // Score the attempt (case-insensitive compare)
         const [questions] = await conn.query(
             'SELECT q_id, correct_option, marks FROM questions WHERE test_id = ?',
             [attempt.test_id]
@@ -74,15 +65,32 @@ async function finalizeAttemptIfExpired(attemptId) {
             else wrong++;
         });
 
-        // Update attempt with score and end_time = deadline (all in SQL, no JS Date)
-        // deadline = start_time + duration_min minutes
-        await conn.query(
-            `UPDATE attempts a
-             JOIN tests t ON t.test_id = a.test_id
-             SET a.score = ?, a.end_time = DATE_ADD(a.start_time, INTERVAL t.duration_min MINUTE)
-             WHERE a.attempt_id = ? AND a.end_time IS NULL`,
-            [score, attemptId]
-        );
+        // Update attempt with score, end_time = deadline (if time_up) or NOW(), and submit_reason
+        // Only finalize if deadline has passed (for time_up) or immediately for other reasons
+        if (reason === 'time_up') {
+            // For time_up, only finalize if deadline has passed
+            await conn.query(
+                `UPDATE attempts a
+                 JOIN tests t ON t.test_id = a.test_id
+                 SET a.score = ?,
+                     a.end_time = DATE_ADD(a.start_time, INTERVAL t.duration_min MINUTE),
+                     a.submit_reason = ?
+                 WHERE a.attempt_id = ? AND a.end_time IS NULL
+                   AND NOW() >= DATE_ADD(a.start_time, INTERVAL t.duration_min MINUTE)`,
+                [score, reason, attemptId]
+            );
+        } else {
+            // For manual, left_page, idle: finalize immediately
+            await conn.query(
+                `UPDATE attempts a
+                 JOIN tests t ON t.test_id = a.test_id
+                 SET a.score = ?,
+                     a.end_time = NOW(),
+                     a.submit_reason = ?
+                 WHERE a.attempt_id = ? AND a.end_time IS NULL`,
+                [score, reason, attemptId]
+            );
+        }
 
         // Fetch the end_time that was recorded by SQL
         const [updated] = await conn.query(
@@ -91,7 +99,7 @@ async function finalizeAttemptIfExpired(attemptId) {
         );
 
         await conn.commit();
-        return { finalized: true, score, end_time: updated[0].end_time, correct, wrong, unanswered, totalMarks };
+        return { finalized: true, score, end_time: updated[0].end_time, submit_reason: reason, correct, wrong, unanswered, totalMarks };
     } catch (err) {
         await conn.rollback();
         throw err;
@@ -104,7 +112,7 @@ async function finalizeAttemptIfExpired(attemptId) {
 // Body: { test_id }
 // - If student has unfinished attempt for this test (end_time NULL and time not expired), return it (resume)
 // - Otherwise create new attempt with server-side start_time = NOW()
-// - Return: attempt_id, test title, duration_min, seconds_remaining, questions (no correct_option)
+// - Return: attempt_id, test title, duration_min, seconds_remaining, questions (no correct_option), leave_limit, idle_timeout_seconds
 exports.startAttempt = async (req, res) => {
     try {
         const { test_id } = req.body;
@@ -115,9 +123,9 @@ exports.startAttempt = async (req, res) => {
             return res.status(400).json({ message: 'test_id is required' });
         }
 
-        // Check if test exists and has questions
+        // Check if test exists and has questions, also fetch leave_limit and idle_timeout_seconds
         const [tests] = await pool.query(
-            'SELECT test_id, title, subject, duration_min FROM tests WHERE test_id = ?',
+            'SELECT test_id, title, subject, duration_min, leave_limit, idle_timeout_seconds FROM tests WHERE test_id = ?',
             [test_id]
         );
         if (tests.length === 0) {
@@ -195,11 +203,13 @@ exports.startAttempt = async (req, res) => {
         res.json({
             attempt_id: attempt.attempt_id,
             test_title: test.title,
-            subject: test.subject, // include subject for frontend badge
+            subject: test.subject,
             duration_min: test.duration_min,
             seconds_remaining: timeRemaining[0].seconds_remaining,
             questions,
-            is_resume: isResume
+            is_resume: isResume,
+            leave_limit: test.leave_limit,
+            idle_timeout_seconds: test.idle_timeout_seconds
         });
     } catch (err) {
         console.error('Start attempt error:', err);
@@ -211,22 +221,17 @@ exports.startAttempt = async (req, res) => {
 // Returns attempt details with questions (no correct_option) and server-calculated seconds_remaining
 // Checks attempt belongs to logged-in user (403 if not)
 // Returns 404 if attempt doesn't exist
-// If time expired and not yet submitted, auto-submits and returns result
+// If time expired and not yet submitted, returns time_expired flag
+// Also returns: leave_limit, idle_timeout_seconds, left_count (count of left_page events)
 exports.getAttempt = async (req, res) => {
     try {
         const { attemptId } = req.params;
         const user_id = req.user.user_id; // from verifyToken
 
-        // First, finalize attempt if deadline passed (idempotent helper)
-        const finalized = await finalizeAttemptIfExpired(attemptId);
-        if (finalized.error) {
-            return res.status(404).json({ message: finalized.error });
-        }
-
-        // Get attempt with test info (re-fetch in case it was just finalized)
+        // Get attempt with test info
         const [attempts] = await pool.query(
-            `SELECT a.attempt_id, a.user_id, a.test_id, a.start_time, a.end_time, a.score,
-                    t.title, t.subject, t.duration_min
+            `SELECT a.attempt_id, a.user_id, a.test_id, a.start_time, a.end_time, a.score, a.submit_reason,
+                    t.title, t.subject, t.duration_min, t.leave_limit, t.idle_timeout_seconds
              FROM attempts a
              JOIN tests t ON t.test_id = a.test_id
              WHERE a.attempt_id = ?`,
@@ -244,21 +249,7 @@ exports.getAttempt = async (req, res) => {
             return res.status(403).json({ message: 'Not authorized to view this attempt' });
         }
 
-        // If attempt was just finalized by helper, return result
-        if (finalized.finalized) {
-            return res.json({
-                score: finalized.score,
-                total_marks: finalized.totalMarks,
-                correct: finalized.correct,
-                wrong: finalized.wrong,
-                unanswered: finalized.unanswered,
-                end_time: finalized.end_time,
-                time_expired: true,
-                auto_submitted: true
-            });
-        }
-
-        // Check if attempt is already finished (submitted before deadline)
+        // Check if attempt is already finished
         if (attempt.end_time) {
             return res.status(400).json({
                 message: 'This attempt has already been submitted',
@@ -273,6 +264,14 @@ exports.getAttempt = async (req, res) => {
             [attempt.start_time, attempt.duration_min]
         );
         const secondsRemaining = timeRemaining[0].seconds_remaining;
+
+        // If time expired, return flag for frontend to handle
+        if (secondsRemaining <= 0) {
+            return res.json({
+                time_expired: true,
+                auto_submitted: true
+            });
+        }
 
         // Fetch questions for this test (WITHOUT correct_option)
         const [questions] = await pool.query(
@@ -295,15 +294,24 @@ exports.getAttempt = async (req, res) => {
             };
         });
 
+        // Count left_page events for this attempt
+        const [leftCount] = await pool.query(
+            `SELECT COUNT(*) as count FROM attempt_events WHERE attempt_id = ? AND event_type = 'left_page'`,
+            [attemptId]
+        );
+
         res.json({
             attempt_id: attempt.attempt_id,
             test_title: attempt.title,
-            subject: attempt.subject, // include subject for frontend badge
+            subject: attempt.subject,
             duration_min: attempt.duration_min,
             seconds_remaining: secondsRemaining,
             questions,
             answers: answersMap,
-            is_resume: true // always true for GET since attempt exists
+            is_resume: true,
+            leave_limit: attempt.leave_limit,
+            idle_timeout_seconds: attempt.idle_timeout_seconds,
+            left_count: leftCount[0].count
         });
     } catch (err) {
         console.error('Get attempt error:', err);
@@ -332,7 +340,7 @@ exports.saveAnswer = async (req, res) => {
         }
 
         // First, finalize attempt if deadline passed (idempotent helper)
-        const finalized = await finalizeAttemptIfExpired(attemptId);
+        const finalized = await finalizeAttempt(attemptId, 'time_up');
         if (finalized.error) {
             return res.status(404).json({ message: finalized.error });
         }
@@ -398,6 +406,7 @@ exports.saveAnswer = async (req, res) => {
 // - If already submitted, return existing result (idempotent)
 // - Score all answers by comparing with correct_option (case-insensitive)
 // - Save score and end_time = LEAST(NOW(), deadline) so late submits record deadline
+// - submit_reason = 'manual'
 // - Return: score, total_marks, correct, wrong, unanswered
 exports.submitAttempt = async (req, res) => {
     try {
@@ -427,7 +436,7 @@ exports.submitAttempt = async (req, res) => {
         // If already submitted, return existing result (idempotent)
         if (attempt.end_time) {
             const [result] = await pool.query(
-                `SELECT a.score, a.end_time,
+                `SELECT a.score, a.end_time, a.submit_reason,
                         (SELECT SUM(marks) FROM questions WHERE test_id = ?) as total_marks
                  FROM attempts a WHERE a.attempt_id = ?`,
                 [attempt.test_id, attemptId]
@@ -465,70 +474,27 @@ exports.submitAttempt = async (req, res) => {
                 wrong,
                 unanswered,
                 end_time: result[0].end_time,
+                submit_reason: result[0].submit_reason,
                 already_submitted: true
             });
         }
 
-        // Get all questions with correct_option and marks
-        const [questions] = await pool.query(
-            'SELECT q_id, correct_option, marks FROM questions WHERE test_id = ?',
-            [attempt.test_id]
-        );
+        // Use the shared finalizeAttempt with 'manual' reason
+        const finalized = await finalizeAttempt(attemptId, 'manual');
 
-        // Get all saved answers for this attempt
-        const [answers] = await pool.query(
-            'SELECT q_id, selected_option FROM answers WHERE attempt_id = ?',
-            [attemptId]
-        );
-
-        // Build answer map for quick lookup
-        const answerMap = {};
-        answers.forEach(a => {
-            answerMap[a.q_id] = a.selected_option;
-        });
-
-        // Score each question
-        let score = 0;
-        let correct = 0, wrong = 0, unanswered = 0;
-        let totalMarks = 0;
-
-        questions.forEach(q => {
-            totalMarks += q.marks;
-            const selected = answerMap[q.q_id];
-            if (selected === null || selected === undefined) {
-                unanswered++;
-            } else if (selected.toUpperCase() === q.correct_option.toUpperCase()) {
-                score += q.marks;
-                correct++;
-            } else {
-                wrong++;
-            }
-        });
-
-        // Save score and end_time = LEAST(NOW(), deadline) so late submit records deadline
-        // Join tests table to access duration_min (not a column of attempts)
-        await pool.query(
-            `UPDATE attempts a
-             JOIN tests t ON t.test_id = a.test_id
-             SET a.score = ?,
-                 a.end_time = LEAST(NOW(), DATE_ADD(a.start_time, INTERVAL t.duration_min MINUTE))
-             WHERE a.attempt_id = ? AND a.end_time IS NULL`,
-            [score, attemptId]
-        );
-
-        // Get the actual end_time that was recorded
-        const [updated] = await pool.query(
-            'SELECT end_time FROM attempts WHERE attempt_id = ?',
-            [attemptId]
-        );
+        if (!finalized.finalized) {
+            // Should not happen since we checked end_time above, but handle gracefully
+            return res.status(400).json({ message: 'Attempt already finished' });
+        }
 
         res.json({
-            score,
-            total_marks: totalMarks,
-            correct,
-            wrong,
-            unanswered,
-            end_time: updated[0].end_time
+            score: finalized.score,
+            total_marks: finalized.totalMarks,
+            correct: finalized.correct,
+            wrong: finalized.wrong,
+            unanswered: finalized.unanswered,
+            end_time: finalized.end_time,
+            submit_reason: finalized.submit_reason
         });
     } catch (err) {
         console.error('Submit attempt error:', err);
@@ -538,20 +504,21 @@ exports.submitAttempt = async (req, res) => {
 
 // GET /api/attempts/:attemptId/result (logged-in student, own attempt)
 // Returns result summary for a finished attempt with review array
+// Also returns: submit_reason, left_count, idle_warnings
 exports.getResult = async (req, res) => {
     try {
         const { attemptId } = req.params;
         const user_id = req.user.user_id;
 
         // First, finalize attempt if deadline passed (idempotent helper)
-        const finalized = await finalizeAttemptIfExpired(attemptId);
+        const finalized = await finalizeAttempt(attemptId, 'time_up');
         if (finalized.error) {
             return res.status(404).json({ message: finalized.error });
         }
 
         // Get attempt with test info (re-fetch in case it was just finalized)
         const [attempts] = await pool.query(
-            `SELECT a.attempt_id, a.user_id, a.test_id, a.start_time, a.end_time, a.score, t.title, t.duration_min, t.subject
+            `SELECT a.attempt_id, a.user_id, a.test_id, a.start_time, a.end_time, a.score, a.submit_reason, t.title, t.duration_min, t.subject
              FROM attempts a
              JOIN tests t ON t.test_id = a.test_id
              WHERE a.attempt_id = ?`,
@@ -595,22 +562,26 @@ exports.getResult = async (req, res) => {
                     opt_d: q.opt_d,
                     marks: q.marks,
                     selected_option: selected,
-                    correct_option: q.correct_option, // only returned for finished attempts
+                    correct_option: q.correct_option,
                     is_correct
                 };
             });
 
-            // Get focus events count
-            const [focusEvents] = await pool.query(
-                'SELECT COUNT(*) as count FROM attempt_events WHERE attempt_id = ?',
+            // Get event counts
+            const [leftCount] = await pool.query(
+                `SELECT COUNT(*) as count FROM attempt_events WHERE attempt_id = ? AND event_type = 'left_page'`,
+                [attemptId]
+            );
+            const [idleWarnings] = await pool.query(
+                `SELECT COUNT(*) as count FROM attempt_events WHERE attempt_id = ? AND event_type = 'idle_warning'`,
                 [attemptId]
             );
 
             return res.json({
                 attempt_id: attempt.attempt_id,
-                test_id: attempt.test_id, // include test_id for leaderboard link
+                test_id: attempt.test_id,
                 test_title: attempt.title,
-                subject: attempt.subject, // include subject for frontend badge
+                subject: attempt.subject,
                 score: finalized.score,
                 total_marks: finalized.totalMarks,
                 correct: finalized.correct,
@@ -618,8 +589,10 @@ exports.getResult = async (req, res) => {
                 unanswered: finalized.unanswered,
                 start_time: attempt.start_time,
                 end_time: finalized.end_time,
+                submit_reason: finalized.submit_reason,
                 duration_min: attempt.duration_min,
-                focus_events: focusEvents[0].count,
+                left_count: leftCount[0].count,
+                idle_warnings: idleWarnings[0].count,
                 review
             });
         }
@@ -664,22 +637,26 @@ exports.getResult = async (req, res) => {
                 opt_d: q.opt_d,
                 marks: q.marks,
                 selected_option: selected,
-                correct_option: q.correct_option, // only returned for finished attempts
+                correct_option: q.correct_option,
                 is_correct
             };
         });
 
-        // Get focus events count
-        const [focusEvents] = await pool.query(
-            'SELECT COUNT(*) as count FROM attempt_events WHERE attempt_id = ?',
+        // Get event counts
+        const [leftCount] = await pool.query(
+            `SELECT COUNT(*) as count FROM attempt_events WHERE attempt_id = ? AND event_type = 'left_page'`,
+            [attemptId]
+        );
+        const [idleWarnings] = await pool.query(
+            `SELECT COUNT(*) as count FROM attempt_events WHERE attempt_id = ? AND event_type = 'idle_warning'`,
             [attemptId]
         );
 
         res.json({
             attempt_id: attempt.attempt_id,
-            test_id: attempt.test_id, // include test_id for leaderboard link
+            test_id: attempt.test_id,
             test_title: attempt.title,
-            subject: attempt.subject, // include subject for frontend badge
+            subject: attempt.subject,
             score: attempt.score,
             total_marks: totalMarks,
             correct,
@@ -687,8 +664,10 @@ exports.getResult = async (req, res) => {
             unanswered,
             start_time: attempt.start_time,
             end_time: attempt.end_time,
+            submit_reason: attempt.submit_reason,
             duration_min: attempt.duration_min,
-            focus_events: focusEvents[0].count,
+            left_count: leftCount[0].count,
+            idle_warnings: idleWarnings[0].count,
             review
         });
     } catch (err) {
@@ -732,32 +711,35 @@ exports.getMyAttempts = async (req, res) => {
 };
 
 // POST /api/attempts/:attemptId/events (logged-in student)
-// Body: { type: "left_page", away_seconds: <integer> }
-// - Check attempt belongs to user (403 if not)
-// - Check attempt not finished and deadline not passed (400)
-// - Validate type is "left_page" (400)
-// - Validate away_seconds is integer 1-3600 (400)
-// - Cap 100 events per attempt (429 after that)
-// - Insert event and return total count for this attempt
+// Body: { type: "left_page" | "idle_warning" | "idle_timeout", away_seconds: <integer> }
+// - Validate: attempt belongs to user (403), not finished (400), type allowed (400), away_seconds integer 0-3600 if given (400), max 100 events per attempt (429)
+// - If deadline passed: call finalizeAttempt(id, 'time_up') and return { auto_submitted: true, reason: 'time_up' }
+// - 'left_page': insert row, count this attempt's left_page events; if test's leave_limit > 0 and count >= leave_limit, call finalizeAttempt(id, 'left_page') and return { auto_submitted: true, reason: 'left_page', count, leave_limit }; otherwise return { auto_submitted: false, count, leave_limit }
+// - 'idle_warning': insert row, return { auto_submitted: false }
+// - 'idle_timeout': only if test's idle_timeout_seconds > 0, call finalizeAttempt(id, 'idle') and return { auto_submitted: true, reason: 'idle' }; if idle is 0, return 400
 exports.recordEvent = async (req, res) => {
     try {
         const { attemptId } = req.params;
         const { type, away_seconds } = req.body;
         const user_id = req.user.user_id;
 
-        // Validate input
-        if (type !== 'left_page') {
-            return res.status(400).json({ message: 'Invalid event type. Only "left_page" is allowed.' });
+        // Validate event type
+        const allowedTypes = ['left_page', 'idle_warning', 'idle_timeout'];
+        if (!allowedTypes.includes(type)) {
+            return res.status(400).json({ message: 'Invalid event type. Allowed: left_page, idle_warning, idle_timeout' });
         }
 
-        const awaySecs = Number(away_seconds);
-        if (!Number.isInteger(awaySecs) || awaySecs < 1 || awaySecs > 3600) {
-            return res.status(400).json({ message: 'away_seconds must be an integer between 1 and 3600' });
+        // Validate away_seconds if provided
+        if (away_seconds !== undefined && away_seconds !== null) {
+            const awaySecs = Number(away_seconds);
+            if (!Number.isInteger(awaySecs) || awaySecs < 0 || awaySecs > 3600) {
+                return res.status(400).json({ message: 'away_seconds must be an integer between 0 and 3600' });
+            }
         }
 
-        // Get attempt with test info
+        // Get attempt with test info (including leave_limit and idle_timeout_seconds)
         const [attempts] = await pool.query(
-            `SELECT a.attempt_id, a.user_id, a.test_id, a.start_time, a.end_time, a.score, t.duration_min
+            `SELECT a.attempt_id, a.user_id, a.test_id, a.start_time, a.end_time, t.duration_min, t.leave_limit, t.idle_timeout_seconds
              FROM attempts a
              JOIN tests t ON t.test_id = a.test_id
              WHERE a.attempt_id = ?`,
@@ -789,6 +771,11 @@ exports.recordEvent = async (req, res) => {
         );
 
         if (timeCheck[0].deadline_passed === 1) {
+            // Deadline passed - auto-submit with time_up reason
+            const finalized = await finalizeAttempt(attemptId, 'time_up');
+            if (finalized.finalized) {
+                return res.json({ auto_submitted: true, reason: 'time_up' });
+            }
             return res.status(400).json({ message: 'Time has expired for this attempt', time_expired: true });
         }
 
@@ -802,21 +789,113 @@ exports.recordEvent = async (req, res) => {
             return res.status(429).json({ message: 'Maximum number of events (100) reached for this attempt' });
         }
 
-        // Insert the event
-        await pool.query(
-            'INSERT INTO attempt_events (attempt_id, event_type, away_seconds) VALUES (?, ?, ?)',
-            [attemptId, type, awaySecs]
-        );
+        const awaySecs = away_seconds !== undefined && away_seconds !== null ? Number(away_seconds) : 0;
 
-        // Get updated total count
-        const [updatedCount] = await pool.query(
-            'SELECT COUNT(*) as count FROM attempt_events WHERE attempt_id = ?',
+        // Handle different event types
+        if (type === 'left_page') {
+            // Insert the event
+            await pool.query(
+                'INSERT INTO attempt_events (attempt_id, event_type, away_seconds) VALUES (?, ?, ?)',
+                [attemptId, type, awaySecs]
+            );
+
+            // Count left_page events for this attempt
+            const [leftCount] = await pool.query(
+                `SELECT COUNT(*) as count FROM attempt_events WHERE attempt_id = ? AND event_type = 'left_page'`,
+                [attemptId]
+            );
+
+            const count = leftCount[0].count;
+            const leaveLimit = attempt.leave_limit;
+
+            // If leave_limit > 0 and count >= leave_limit, auto-submit
+            if (leaveLimit > 0 && count >= leaveLimit) {
+                const finalized = await finalizeAttempt(attemptId, 'left_page');
+                if (finalized.finalized) {
+                    return res.json({ auto_submitted: true, reason: 'left_page', count, leave_limit: leaveLimit });
+                }
+            }
+
+            return res.json({ auto_submitted: false, count, leave_limit: leaveLimit });
+        }
+
+        if (type === 'idle_warning') {
+            // Insert the event
+            await pool.query(
+                'INSERT INTO attempt_events (attempt_id, event_type, away_seconds) VALUES (?, ?, ?)',
+                [attemptId, type, awaySecs]
+            );
+
+            return res.json({ auto_submitted: false });
+        }
+
+        if (type === 'idle_timeout') {
+            // Only allowed if test's idle_timeout_seconds > 0
+            if (attempt.idle_timeout_seconds <= 0) {
+                return res.status(400).json({ message: 'Idle timeout not enabled for this test' });
+            }
+
+            // Insert the event
+            await pool.query(
+                'INSERT INTO attempt_events (attempt_id, event_type, away_seconds) VALUES (?, ?, ?)',
+                [attemptId, type, awaySecs]
+            );
+
+            // Auto-submit with idle reason
+            const finalized = await finalizeAttempt(attemptId, 'idle');
+            if (finalized.finalized) {
+                return res.json({ auto_submitted: true, reason: 'idle' });
+            }
+
+            return res.status(400).json({ message: 'Attempt already finished' });
+        }
+
+        // Should not reach here
+        return res.status(400).json({ message: 'Unhandled event type' });
+    } catch (err) {
+        console.error('Record event error:', err);
+        res.status(500).json({ message: 'Server error' });
+    }
+};
+
+// GET /api/attempts/:attemptId/events - get events for an attempt
+// Returns: { events: [{ event_id, event_type, away_seconds, occurred_at }, ...] }
+exports.getEvents = async (req, res) => {
+    try {
+        const { attemptId } = req.params;
+        const user_id = req.user.user_id;
+
+        // Get attempt with test info
+        const [attempts] = await pool.query(
+            `SELECT a.attempt_id, a.user_id, a.test_id, a.start_time, a.end_time
+             FROM attempts a
+             WHERE a.attempt_id = ?`,
             [attemptId]
         );
 
-        res.json({ count: updatedCount[0].count });
+        if (attempts.length === 0) {
+            return res.status(404).json({ message: 'Attempt not found' });
+        }
+
+        const attempt = attempts[0];
+
+        // Check ownership
+        if (attempt.user_id !== user_id) {
+            return res.status(403).json({ message: 'Not authorized to view events for this attempt' });
+        }
+
+        // Fetch events
+        const [events] = await pool.query(
+            `SELECT event_id, event_type, away_seconds, occurred_at
+             FROM attempt_events
+             WHERE attempt_id = ?
+             ORDER BY occurred_at`,
+            [attemptId]
+        );
+
+        res.json({ events });
     } catch (err) {
-        console.error('Record event error:', err);
+        console.error('Get events error:', err);
         res.status(500).json({ message: 'Server error' });
     }
 };

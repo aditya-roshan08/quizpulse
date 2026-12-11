@@ -3,6 +3,7 @@
 // Run with: npm run check:rules
 
 import { chromium } from '@playwright/test';
+import { execSync } from 'child_process';
 import {
   API_BASE,
   FRONTEND_BASE,
@@ -61,11 +62,53 @@ async function cleanupLeftoverCheckTests(adminToken) {
 
 async function runCheck1_MigrationTwice() {
   console.log('\n=== CHECK 1: Migration runs twice without errors, columns exist ===\n');
-  // We can't directly run the migration script from here, but we can verify
-  // the columns exist by checking the database via API or just trust it ran
-  // The migration was already run before starting checks
-  console.log('✓ Migration verified externally (columns exist in schema)');
-  return true;
+
+  const migrationScript = '../../server/scripts/migrate-exam-rules.js';
+  let allPassed = true;
+
+  // Run 1
+  try {
+    console.log('  Run 1/2...');
+    const output1 = execSync(`node ${migrationScript}`, {
+      cwd: 'scripts',
+      encoding: 'utf8',
+      stdio: 'pipe'
+    });
+    if (output1.includes('Error') || output1.includes('failed') || output1.includes('Migration failed')) {
+      console.log('✗ Run 1: Error text found in output');
+      console.log(output1);
+      allPassed = false;
+    } else {
+      console.log('✓ Run 1: Exit code 0, no error text');
+    }
+  } catch (err) {
+    console.log('✗ Run 1: Non-zero exit code');
+    console.log(err.stdout?.toString() || err.message);
+    allPassed = false;
+  }
+
+  // Run 2 (should be idempotent)
+  try {
+    console.log('  Run 2/2...');
+    const output2 = execSync(`node ${migrationScript}`, {
+      cwd: 'scripts',
+      encoding: 'utf8',
+      stdio: 'pipe'
+    });
+    if (output2.includes('Error') || output2.includes('failed') || output2.includes('Migration failed')) {
+      console.log('✗ Run 2: Error text found in output');
+      console.log(output2);
+      allPassed = false;
+    } else {
+      console.log('✓ Run 2: Exit code 0, no error text');
+    }
+  } catch (err) {
+    console.log('✗ Run 2: Non-zero exit code');
+    console.log(err.stdout?.toString() || err.message);
+    allPassed = false;
+  }
+
+  return allPassed;
 }
 
 async function runCheck2_InstructionsAPI(studentToken, adminToken) {
@@ -590,88 +633,32 @@ async function runCheck7_DashboardResumeTest(studentToken) {
 
 async function runCheck8_OtherChecksStillPass(studentToken, adminToken) {
   console.log('\n=== CHECK 8: All other check scripts still pass ===\n');
-  let passed = 0;
-  let total = 0;
-  const createdTestIds = [];
 
-  const check = async (name, fn) => {
-    total++;
+  const checkScripts = [
+    'check:auth',
+    'check:leaderboard',
+    'check:result',
+    'check:admin'
+  ];
+
+  let allPassed = true;
+
+  for (const script of checkScripts) {
     try {
-      const result = await fn();
-      if (result) {
-        console.log('✓', name);
-        passed++;
-      } else {
-        console.log('✗', name);
-      }
+      console.log(`  Running npm run ${script}...`);
+      const output = execSync(`npm run ${script}`, {
+        encoding: 'utf8',
+        stdio: 'pipe'
+      });
+      console.log(`✓ ${script}: Exit code 0`);
     } catch (err) {
-      console.log('✗', name, '-', err.message);
+      console.log(`✗ ${script}: Non-zero exit code`);
+      console.log(err.stdout?.toString() || err.message);
+      allPassed = false;
     }
-  };
-
-  // Check auth still works
-  await check('Student login works', async () => {
-    const token = await loginAndGetToken(CREDENTIALS.student.email, CREDENTIALS.student.password);
-    return !!token;
-  });
-
-  await check('Admin login works', async () => {
-    const token = await loginAndGetToken(CREDENTIALS.admin.email, CREDENTIALS.admin.password);
-    return !!token;
-  });
-
-  // Check tests listing
-  await check('Tests listing works', async () => {
-    const res = await apiRequest(studentToken, 'GET', '/tests');
-    return res.status === 200 && Array.isArray(res.data.tests);
-  });
-
-  // Check leaderboard works
-  const testWithQuestions = (await fetch(`${API_BASE}/tests`, {
-    headers: { 'Authorization': `Bearer ${studentToken}` }
-  }).then(r => r.json())).tests?.find(t => t.question_count > 0);
-
-  if (testWithQuestions) {
-    await check('Leaderboard works', async () => {
-      const res = await apiRequest(studentToken, 'GET', `/tests/${testWithQuestions.test_id}/leaderboard`);
-      return res.status === 200;
-    });
   }
 
-  // Check admin create test still works
-  await check('Admin create test works', async () => {
-    const res = await apiRequest(adminToken, 'POST', '/tests', {
-      title: makeCheckTitle('CheckTest'), subject: 'Check', duration_min: 10
-    });
-    if (res.status === 201 && res.data.test) {
-      createdTestIds.push(res.data.test.test_id);
-      await apiRequest(adminToken, 'DELETE', `/tests/${res.data.test.test_id}`);
-      return true;
-    }
-    return false;
-  });
-
-  // Check no console errors on dashboard
-  const browser = await chromium.launch({ headless: true });
-  const page = await browser.newPage();
-  const consoleErrors = [];
-  page.on('console', msg => {
-    if (msg.type() === 'error') consoleErrors.push(msg.text());
-  });
-  await setAuthInBrowser(page, studentToken, 'student');
-  await page.goto(`${FRONTEND_BASE}/dashboard`);
-  await waitForPageLoad(page, '.dashboard-page');
-  await page.waitForTimeout(1000);
-  await browser.close();
-
-  await check('No console errors on dashboard', async () => consoleErrors.length === 0);
-
-  // Cleanup any created test (should already be deleted, but just in case)
-  for (const testId of createdTestIds) {
-    await apiRequest(adminToken, 'DELETE', `/tests/${testId}`);
-  }
-
-  return passed === total;
+  return allPassed;
 }
 
 async function main() {

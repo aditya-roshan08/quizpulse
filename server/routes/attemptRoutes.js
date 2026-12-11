@@ -28,4 +28,7 @@ router.get('/:attemptId/result', attemptController.getResult);
 // POST /api/attempts/:attemptId/events - record focus events (student only)
 router.post('/:attemptId/events', attemptController.recordEvent);
 
+// GET /api/attempts/:attemptId/events - get events for an attempt (student only)
+router.get('/:attemptId/events', attemptController.getEvents);
+
 module.exports = router;
