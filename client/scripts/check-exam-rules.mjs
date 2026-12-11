@@ -30,6 +30,35 @@ async function apiRequest(token, method, url, data = null) {
   return { status: response.status, data: json };
 }
 
+// Generate unique test title with ZZ-CHECK- prefix and timestamp
+function makeCheckTitle(base) {
+  return `ZZ-CHECK-${base}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+// Delete all leftover ZZ-CHECK- tests at script start
+async function cleanupLeftoverCheckTests(adminToken) {
+  console.log('\n=== CLEANUP: Removing leftover ZZ-CHECK- tests ===\n');
+  const res = await apiRequest(adminToken, 'GET', '/tests');
+  if (res.status !== 200) {
+    console.log('  Could not fetch tests for cleanup');
+    return 0;
+  }
+  const tests = res.data.tests || [];
+  const checkTests = tests.filter(t => t.title.startsWith('ZZ-CHECK-'));
+  let removed = 0;
+  for (const test of checkTests) {
+    const delRes = await apiRequest(adminToken, 'DELETE', `/tests/${test.test_id}`);
+    if (delRes.status === 200 || delRes.status === 204) {
+      removed++;
+      console.log(`  Deleted: ${test.title}`);
+    } else {
+      console.log(`  Failed to delete: ${test.title} (status: ${delRes.status})`);
+    }
+  }
+  console.log(`  Removed ${removed} leftover test(s)`);
+  return removed;
+}
+
 async function runCheck1_MigrationTwice() {
   console.log('\n=== CHECK 1: Migration runs twice without errors, columns exist ===\n');
   // We can't directly run the migration script from here, but we can verify
@@ -114,6 +143,7 @@ async function runCheck3_AdminAPIValidation(adminToken, studentToken) {
   console.log('\n=== CHECK 3: Admin API validation ===\n');
   let passed = 0;
   let total = 0;
+  const createdTestIds = [];
 
   const check = async (name, fn) => {
     total++;
@@ -130,69 +160,87 @@ async function runCheck3_AdminAPIValidation(adminToken, studentToken) {
     }
   };
 
-  // leave_limit 11 → 400
-  await check('leave_limit 11 → 400', async () => {
-    const res = await apiRequest(adminToken, 'POST', '/tests', {
-      title: 'Test Leave 11', subject: 'Test', duration_min: 10, leave_limit: 11
+  try {
+    // leave_limit 11 → 400
+    await check('leave_limit 11 → 400', async () => {
+      const res = await apiRequest(adminToken, 'POST', '/tests', {
+        title: makeCheckTitle('Leave11'), subject: 'Test', duration_min: 10, leave_limit: 11
+      });
+      return res.status === 400;
     });
-    return res.status === 400;
-  });
 
-  // leave_limit -1 → 400
-  await check('leave_limit -1 → 400', async () => {
-    const res = await apiRequest(adminToken, 'POST', '/tests', {
-      title: 'Test Leave -1', subject: 'Test', duration_min: 10, leave_limit: -1
+    // leave_limit -1 → 400
+    await check('leave_limit -1 → 400', async () => {
+      const res = await apiRequest(adminToken, 'POST', '/tests', {
+        title: makeCheckTitle('LeaveNeg1'), subject: 'Test', duration_min: 10, leave_limit: -1
+      });
+      return res.status === 400;
     });
-    return res.status === 400;
-  });
 
-  // idle_timeout_seconds 10 → 400
-  await check('idle_timeout_seconds 10 → 400', async () => {
-    const res = await apiRequest(adminToken, 'POST', '/tests', {
-      title: 'Test Idle 10', subject: 'Test', duration_min: 10, idle_timeout_seconds: 10
+    // idle_timeout_seconds 10 → 400
+    await check('idle_timeout_seconds 10 → 400', async () => {
+      const res = await apiRequest(adminToken, 'POST', '/tests', {
+        title: makeCheckTitle('Idle10'), subject: 'Test', duration_min: 10, idle_timeout_seconds: 10
+      });
+      return res.status === 400;
     });
-    return res.status === 400;
-  });
 
-  // idle_timeout_seconds 901 → 400
-  await check('idle_timeout_seconds 901 → 400', async () => {
-    const res = await apiRequest(adminToken, 'POST', '/tests', {
-      title: 'Test Idle 901', subject: 'Test', duration_min: 10, idle_timeout_seconds: 901
+    // idle_timeout_seconds 901 → 400
+    await check('idle_timeout_seconds 901 → 400', async () => {
+      const res = await apiRequest(adminToken, 'POST', '/tests', {
+        title: makeCheckTitle('Idle901'), subject: 'Test', duration_min: 10, idle_timeout_seconds: 901
+      });
+      return res.status === 400;
     });
-    return res.status === 400;
-  });
 
-  // idle_timeout_seconds 0 accepted
-  await check('idle_timeout_seconds 0 accepted', async () => {
-    const res = await apiRequest(adminToken, 'POST', '/tests', {
-      title: 'Test Idle 0', subject: 'Test', duration_min: 10, idle_timeout_seconds: 0
+    // idle_timeout_seconds 0 accepted
+    await check('idle_timeout_seconds 0 accepted', async () => {
+      const res = await apiRequest(adminToken, 'POST', '/tests', {
+        title: makeCheckTitle('Idle0'), subject: 'Test', duration_min: 10, idle_timeout_seconds: 0
+      });
+      if (res.status === 201 && res.data.test) {
+        createdTestIds.push(res.data.test.test_id);
+        return res.data.test.idle_timeout_seconds === 0;
+      }
+      return false;
     });
-    return res.status === 201 && res.data.test.idle_timeout_seconds === 0;
-  });
 
-  // idle_timeout_seconds 30 accepted
-  await check('idle_timeout_seconds 30 accepted', async () => {
-    const res = await apiRequest(adminToken, 'POST', '/tests', {
-      title: 'Test Idle 30', subject: 'Test', duration_min: 10, idle_timeout_seconds: 30
+    // idle_timeout_seconds 30 accepted
+    await check('idle_timeout_seconds 30 accepted', async () => {
+      const res = await apiRequest(adminToken, 'POST', '/tests', {
+        title: makeCheckTitle('Idle30'), subject: 'Test', duration_min: 10, idle_timeout_seconds: 30
+      });
+      if (res.status === 201 && res.data.test) {
+        createdTestIds.push(res.data.test.test_id);
+        return res.data.test.idle_timeout_seconds === 30;
+      }
+      return false;
     });
-    return res.status === 201 && res.data.test.idle_timeout_seconds === 30;
-  });
 
-  // student token on PUT → 403
-  await check('student token on PUT → 403', async () => {
-    // First get a test ID
-    const testsRes = await fetch(`${API_BASE}/tests`, {
-      headers: { 'Authorization': `Bearer ${studentToken}` }
+    // student token on PUT → 403
+    await check('student token on PUT → 403', async () => {
+      // First get a test ID
+      const testsRes = await fetch(`${API_BASE}/tests`, {
+        headers: { 'Authorization': `Bearer ${studentToken}` }
+      });
+      const testsData = await testsRes.json();
+      const testId = testsData.tests?.[0]?.test_id;
+      if (!testId) return false;
+
+      const res = await apiRequest(studentToken, 'PUT', `/tests/${testId}`, { title: 'Updated' });
+      return res.status === 403;
     });
-    const testsData = await testsRes.json();
-    const testId = testsData.tests?.[0]?.test_id;
-    if (!testId) return false;
 
-    const res = await apiRequest(studentToken, 'PUT', `/tests/${testId}`, { title: 'Updated' });
-    return res.status === 403;
-  });
-
-  return passed === total;
+    return passed === total;
+  } finally {
+    // Cleanup: delete all tests created in this check
+    for (const testId of createdTestIds) {
+      await apiRequest(adminToken, 'DELETE', `/tests/${testId}`);
+    }
+    if (createdTestIds.length > 0) {
+      console.log(`  Cleaned up ${createdTestIds.length} test(s) from Check 3`);
+    }
+  }
 }
 
 async function runCheck4_InstructionsPageViewports(studentToken) {
@@ -363,6 +411,7 @@ async function runCheck6_RuleTextMatchesSettings(adminToken) {
   console.log('\n=== CHECK 6: Rule text matches settings ===\n');
   let passed = 0;
   let total = 0;
+  const createdTestIds = [];
 
   const check = async (name, fn) => {
     total++;
@@ -380,78 +429,81 @@ async function runCheck6_RuleTextMatchesSettings(adminToken) {
   };
 
   const testCases = [
-    { leave_limit: 1, idle_timeout_seconds: 0, desc: 'leave_limit 1, idle 0' },
-    { leave_limit: 3, idle_timeout_seconds: 0, desc: 'leave_limit 3, idle 0' },
-    { leave_limit: 0, idle_timeout_seconds: 0, desc: 'leave_limit 0, idle 0' },
-    { leave_limit: 1, idle_timeout_seconds: 30, desc: 'leave_limit 1, idle 30' },
+    { leave_limit: 1, idle_timeout_seconds: 0, desc: 'leave1_idle0' },
+    { leave_limit: 3, idle_timeout_seconds: 0, desc: 'leave3_idle0' },
+    { leave_limit: 0, idle_timeout_seconds: 0, desc: 'leave0_idle0' },
+    { leave_limit: 1, idle_timeout_seconds: 30, desc: 'leave1_idle30' },
   ];
 
-  const createdTestIds = [];
+  try {
+    for (const tc of testCases) {
+      // Create test with 1 question
+      const createRes = await apiRequest(adminToken, 'POST', '/tests', {
+        title: makeCheckTitle(`Rule-${tc.desc}`),
+        subject: 'Test',
+        duration_min: 10,
+        leave_limit: tc.leave_limit,
+        idle_timeout_seconds: tc.idle_timeout_seconds
+      });
+      if (createRes.status !== 201) {
+        await check(`Create test ${tc.desc}`, async () => false);
+        continue;
+      }
+      const testId = createRes.data.test.test_id;
+      createdTestIds.push(testId);
 
-  for (const tc of testCases) {
-    // Create test with 1 question
-    const createRes = await apiRequest(adminToken, 'POST', '/tests', {
-      title: `Rule Test ${tc.desc}`,
-      subject: 'Test',
-      duration_min: 10,
-      leave_limit: tc.leave_limit,
-      idle_timeout_seconds: tc.idle_timeout_seconds
-    });
-    if (createRes.status !== 201) {
-      await check(`Create test ${tc.desc}`, async () => false);
-      continue;
+      // Add a question
+      const qRes = await apiRequest(adminToken, 'POST', `/tests/${testId}/questions`, {
+        question_text: 'Test question',
+        opt_a: 'A', opt_b: 'B', opt_c: 'C', opt_d: 'D',
+        correct_option: 'A',
+        marks: 1
+      });
+      if (qRes.status !== 201) {
+        await check(`Add question ${tc.desc}`, async () => false);
+        continue;
+      }
+
+      // Check instructions API for correct text
+      const instRes = await apiRequest(adminToken, 'GET', `/tests/${testId}/instructions`);
+      if (instRes.status !== 200) {
+        await check(`Instructions API ${tc.desc}`, async () => false);
+        continue;
+      }
+
+      const test = instRes.data.test;
+
+      // Check leave_limit text
+      let leaveText = '';
+      if (tc.leave_limit === 0) {
+        leaveText = 'warning';
+      } else if (tc.leave_limit === 1) {
+        leaveText = 'even once';
+      } else {
+        leaveText = `${tc.leave_limit} times`;
+      }
+
+      await check(`Leave limit text ${tc.desc}`, async () => {
+        // We can't easily check the frontend text without rendering, so check the API values
+        return test.leave_limit === tc.leave_limit;
+      });
+
+      // Check idle text
+      await check(`Idle timeout value ${tc.desc}`, async () => {
+        return test.idle_timeout_seconds === tc.idle_timeout_seconds;
+      });
     }
-    const testId = createRes.data.test.test_id;
-    createdTestIds.push(testId);
 
-    // Add a question
-    const qRes = await apiRequest(adminToken, 'POST', `/tests/${testId}/questions`, {
-      question_text: 'Test question',
-      opt_a: 'A', opt_b: 'B', opt_c: 'C', opt_d: 'D',
-      correct_option: 'A',
-      marks: 1
-    });
-    if (qRes.status !== 201) {
-      await check(`Add question ${tc.desc}`, async () => false);
-      continue;
+    return passed === total;
+  } finally {
+    // Cleanup: delete all tests created in this check
+    for (const testId of createdTestIds) {
+      await apiRequest(adminToken, 'DELETE', `/tests/${testId}`);
     }
-
-    // Check instructions API for correct text
-    const instRes = await apiRequest(adminToken, 'GET', `/tests/${testId}/instructions`);
-    if (instRes.status !== 200) {
-      await check(`Instructions API ${tc.desc}`, async () => false);
-      continue;
+    if (createdTestIds.length > 0) {
+      console.log(`  Cleaned up ${createdTestIds.length} test(s) from Check 6`);
     }
-
-    const test = instRes.data.test;
-
-    // Check leave_limit text
-    let leaveText = '';
-    if (tc.leave_limit === 0) {
-      leaveText = 'warning';
-    } else if (tc.leave_limit === 1) {
-      leaveText = 'even once';
-    } else {
-      leaveText = `${tc.leave_limit} times`;
-    }
-
-    await check(`Leave limit text ${tc.desc}`, async () => {
-      // We can't easily check the frontend text without rendering, so check the API values
-      return test.leave_limit === tc.leave_limit;
-    });
-
-    // Check idle text
-    await check(`Idle timeout value ${tc.desc}`, async () => {
-      return test.idle_timeout_seconds === tc.idle_timeout_seconds;
-    });
   }
-
-  // Clean up created tests
-  for (const testId of createdTestIds) {
-    await apiRequest(adminToken, 'DELETE', `/tests/${testId}`);
-  }
-
-  return passed === total;
 }
 
 async function runCheck7_DashboardResumeTest(studentToken) {
@@ -540,6 +592,7 @@ async function runCheck8_OtherChecksStillPass(studentToken, adminToken) {
   console.log('\n=== CHECK 8: All other check scripts still pass ===\n');
   let passed = 0;
   let total = 0;
+  const createdTestIds = [];
 
   const check = async (name, fn) => {
     total++;
@@ -588,9 +641,10 @@ async function runCheck8_OtherChecksStillPass(studentToken, adminToken) {
   // Check admin create test still works
   await check('Admin create test works', async () => {
     const res = await apiRequest(adminToken, 'POST', '/tests', {
-      title: 'Check Test', subject: 'Check', duration_min: 10
+      title: makeCheckTitle('CheckTest'), subject: 'Check', duration_min: 10
     });
-    if (res.status === 201) {
+    if (res.status === 201 && res.data.test) {
+      createdTestIds.push(res.data.test.test_id);
       await apiRequest(adminToken, 'DELETE', `/tests/${res.data.test.test_id}`);
       return true;
     }
@@ -612,6 +666,11 @@ async function runCheck8_OtherChecksStillPass(studentToken, adminToken) {
 
   await check('No console errors on dashboard', async () => consoleErrors.length === 0);
 
+  // Cleanup any created test (should already be deleted, but just in case)
+  for (const testId of createdTestIds) {
+    await apiRequest(adminToken, 'DELETE', `/tests/${testId}`);
+  }
+
   return passed === total;
 }
 
@@ -624,6 +683,9 @@ async function main() {
 
   const studentToken = await loginAndGetToken(CREDENTIALS.student.email, CREDENTIALS.student.password);
   const adminToken = await loginAndGetToken(CREDENTIALS.admin.email, CREDENTIALS.admin.password);
+
+  // Cleanup leftover ZZ-CHECK- tests from previous crashed runs
+  await cleanupLeftoverCheckTests(adminToken);
 
   const results = [];
 
@@ -648,6 +710,10 @@ async function main() {
     if (r.passed) totalPassed++;
   }
   console.log(`\n  Total: ${totalPassed}/${results.length} checks passed`);
+
+  // Final cleanup of any remaining ZZ-CHECK- tests
+  console.log('\n=== FINAL CLEANUP ===');
+  await cleanupLeftoverCheckTests(adminToken);
 
   if (totalPassed === results.length) {
     console.log('\n✅ All checks passed!');
