@@ -311,7 +311,8 @@ exports.getAttempt = async (req, res) => {
             is_resume: true,
             leave_limit: attempt.leave_limit,
             idle_timeout_seconds: attempt.idle_timeout_seconds,
-            left_count: leftCount[0].count
+            left_count: leftCount[0].count,
+            end_time: attempt.end_time
         });
     } catch (err) {
         console.error('Get attempt error:', err);
@@ -433,16 +434,9 @@ exports.submitAttempt = async (req, res) => {
             return res.status(403).json({ message: 'Not authorized to submit this attempt' });
         }
 
-        // If already submitted, return existing result (idempotent)
-        if (attempt.end_time) {
-            const [result] = await pool.query(
-                `SELECT a.score, a.end_time, a.submit_reason,
-                        (SELECT SUM(marks) FROM questions WHERE test_id = ?) as total_marks
-                 FROM attempts a WHERE a.attempt_id = ?`,
-                [attempt.test_id, attemptId]
-            );
-            const totalMarks = result[0].total_marks || 0;
-            // Need to recalculate correct/wrong/unanswered for response
+        // Helper to build submit response from attempt data
+        const buildSubmitResponse = async (attemptData, submitReason) => {
+            const totalMarks = attemptData.total_marks || 0;
             const [answers] = await pool.query(
                 `SELECT a.q_id, a.selected_option, q.correct_option, q.marks
                  FROM answers a
@@ -460,36 +454,60 @@ exports.submitAttempt = async (req, res) => {
                     wrong++;
                 }
             });
-            // Also count questions with no answer row
-            const [allQuestions] = await pool.query('SELECT q_id FROM questions WHERE test_id = ?', [attempt.test_id]);
+            const [allQuestions] = await pool.query('SELECT q_id FROM questions WHERE test_id = ?', [attemptData.test_id]);
             const answeredQids = new Set(answers.map(a => a.q_id));
             allQuestions.forEach(q => {
                 if (!answeredQids.has(q.q_id)) unanswered++;
             });
 
-            return res.json({
-                score: result[0].score,
-                total_marks: totalMarks,
+            return {
+                score: Number(attemptData.score) || 0,
+                total_marks: Number(totalMarks) || 0,
                 correct,
                 wrong,
                 unanswered,
-                end_time: result[0].end_time,
-                submit_reason: result[0].submit_reason,
-                already_submitted: true
-            });
+                end_time: attemptData.end_time,
+                submit_reason: submitReason
+            };
+        };
+
+        // If already submitted, return existing result (idempotent)
+        if (attempt.end_time) {
+            const [result] = await pool.query(
+                `SELECT a.score, a.end_time, a.submit_reason,
+                        (SELECT SUM(marks) FROM questions WHERE test_id = ?) as total_marks,
+                        a.test_id
+                 FROM attempts a WHERE a.attempt_id = ?`,
+                [attempt.test_id, attemptId]
+            );
+            const response = await buildSubmitResponse(result[0], result[0].submit_reason);
+            response.already_submitted = true;
+            return res.json(response);
         }
 
         // Use the shared finalizeAttempt with 'manual' reason
         const finalized = await finalizeAttempt(attemptId, 'manual');
 
         if (!finalized.finalized) {
-            // Should not happen since we checked end_time above, but handle gracefully
+            // Race condition: another request finalized it. Fetch and return existing result.
+            const [result] = await pool.query(
+                `SELECT a.score, a.end_time, a.submit_reason,
+                        (SELECT SUM(marks) FROM questions WHERE test_id = ?) as total_marks,
+                        a.test_id
+                 FROM attempts a WHERE a.attempt_id = ?`,
+                [attempt.test_id, attemptId]
+            );
+            if (result.length > 0 && result[0].end_time) {
+                const response = await buildSubmitResponse(result[0], result[0].submit_reason);
+                response.already_submitted = true;
+                return res.json(response);
+            }
             return res.status(400).json({ message: 'Attempt already finished' });
         }
 
         res.json({
-            score: finalized.score,
-            total_marks: finalized.totalMarks,
+            score: Number(finalized.score) || 0,
+            total_marks: Number(finalized.totalMarks) || 0,
             correct: finalized.correct,
             wrong: finalized.wrong,
             unanswered: finalized.unanswered,
@@ -582,8 +600,8 @@ exports.getResult = async (req, res) => {
                 test_id: attempt.test_id,
                 test_title: attempt.title,
                 subject: attempt.subject,
-                score: finalized.score,
-                total_marks: finalized.totalMarks,
+                score: Number(finalized.score) || 0,
+                total_marks: Number(finalized.totalMarks) || 0,
                 correct: finalized.correct,
                 wrong: finalized.wrong,
                 unanswered: finalized.unanswered,
@@ -657,8 +675,8 @@ exports.getResult = async (req, res) => {
             test_id: attempt.test_id,
             test_title: attempt.title,
             subject: attempt.subject,
-            score: attempt.score,
-            total_marks: totalMarks,
+            score: Number(attempt.score) || 0,
+            total_marks: Number(totalMarks) || 0,
             correct,
             wrong,
             unanswered,

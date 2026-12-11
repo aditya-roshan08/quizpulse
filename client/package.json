@@ -14,7 +14,8 @@
     "check:auth": "node scripts/check-auth-ui.mjs",
     "check:tabswitch": "node scripts/check-tab-switch.mjs",
     "check:rules": "node scripts/check-exam-rules.mjs",
-    "check:autosubmit": "node scripts/check-auto-submit.mjs"
+    "check:autosubmit": "node scripts/check-auto-submit.mjs",
+    "check:autosubmit:api": "node scripts/check-auto-submit-api.mjs"
   },
   "dependencies": {
     "axios": "^1.21.1",
