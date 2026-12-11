@@ -2,6 +2,31 @@
 const pool = require('../config/db');
 
 /**
+ * Shared SQL: check if an attempt's deadline has passed.
+ * Returns: { deadline_passed: boolean, seconds_remaining: number, deadline: datetime }
+ * All time math in SQL using TIMESTAMPDIFF/DATE_ADD/NOW().
+ */
+async function getAttemptDeadlineStatus(conn, attemptId) {
+    const [rows] = await conn.query(
+        `SELECT
+             TIMESTAMPDIFF(SECOND, NOW(), DATE_ADD(a.start_time, INTERVAL t.duration_min MINUTE)) as seconds_remaining,
+             DATE_ADD(a.start_time, INTERVAL t.duration_min MINUTE) as deadline,
+             CASE WHEN NOW() >= DATE_ADD(a.start_time, INTERVAL t.duration_min MINUTE) THEN 1 ELSE 0 END as deadline_passed
+         FROM attempts a
+         JOIN tests t ON t.test_id = a.test_id
+         WHERE a.attempt_id = ?`,
+        [attemptId]
+    );
+    if (rows.length === 0) return null;
+    const r = rows[0];
+    return {
+        deadline_passed: r.deadline_passed === 1,
+        seconds_remaining: Math.max(0, r.seconds_remaining),
+        deadline: r.deadline
+    };
+}
+
+/**
  * Helper: Finalize an attempt with a given reason.
  * - All time math done in SQL (no JavaScript Date) to avoid timezone offsets
  * - Uses single UPDATE joined to tests table
@@ -65,11 +90,14 @@ async function finalizeAttempt(attemptId, reason) {
             else wrong++;
         });
 
+        let updatedEndTime = null;
+        let finalized = false;
+
         // Update attempt with score, end_time = deadline (if time_up) or NOW(), and submit_reason
         // Only finalize if deadline has passed (for time_up) or immediately for other reasons
         if (reason === 'time_up') {
             // For time_up, only finalize if deadline has passed
-            await conn.query(
+            const [result] = await conn.query(
                 `UPDATE attempts a
                  JOIN tests t ON t.test_id = a.test_id
                  SET a.score = ?,
@@ -79,9 +107,18 @@ async function finalizeAttempt(attemptId, reason) {
                    AND NOW() >= DATE_ADD(a.start_time, INTERVAL t.duration_min MINUTE)`,
                 [score, reason, attemptId]
             );
+            // Only finalized if a row was actually updated
+            if (result.affectedRows > 0) {
+                finalized = true;
+                const [updated] = await conn.query(
+                    'SELECT end_time FROM attempts WHERE attempt_id = ?',
+                    [attemptId]
+                );
+                updatedEndTime = updated[0].end_time;
+            }
         } else {
             // For manual, left_page, idle: finalize immediately
-            await conn.query(
+            const [result] = await conn.query(
                 `UPDATE attempts a
                  JOIN tests t ON t.test_id = a.test_id
                  SET a.score = ?,
@@ -90,16 +127,21 @@ async function finalizeAttempt(attemptId, reason) {
                  WHERE a.attempt_id = ? AND a.end_time IS NULL`,
                 [score, reason, attemptId]
             );
+            if (result.affectedRows > 0) {
+                finalized = true;
+                const [updated] = await conn.query(
+                    'SELECT end_time FROM attempts WHERE attempt_id = ?',
+                    [attemptId]
+                );
+                updatedEndTime = updated[0].end_time;
+            }
         }
 
-        // Fetch the end_time that was recorded by SQL
-        const [updated] = await conn.query(
-            'SELECT end_time FROM attempts WHERE attempt_id = ?',
-            [attemptId]
-        );
-
         await conn.commit();
-        return { finalized: true, score, end_time: updated[0].end_time, submit_reason: reason, correct, wrong, unanswered, totalMarks };
+        if (finalized) {
+            return { finalized: true, score, end_time: updatedEndTime, submit_reason: reason, correct, wrong, unanswered, totalMarks };
+        }
+        return { finalized: false };
     } catch (err) {
         await conn.rollback();
         throw err;
@@ -258,12 +300,20 @@ exports.getAttempt = async (req, res) => {
             });
         }
 
-        // Calculate seconds_remaining from server time (deadline = start_time + duration_min)
-        const [timeRemaining] = await pool.query(
-            `SELECT GREATEST(0, TIMESTAMPDIFF(SECOND, NOW(), DATE_ADD(?, INTERVAL ? MINUTE))) as seconds_remaining`,
-            [attempt.start_time, attempt.duration_min]
-        );
-        const secondsRemaining = timeRemaining[0].seconds_remaining;
+        // Use shared SQL function for deadline status (consistent with saveAnswer)
+        const conn = await pool.getConnection();
+        let deadlineStatus;
+        try {
+            deadlineStatus = await getAttemptDeadlineStatus(conn, attemptId);
+        } finally {
+            conn.release();
+        }
+
+        if (!deadlineStatus) {
+            return res.status(404).json({ message: 'Attempt not found' });
+        }
+
+        const secondsRemaining = deadlineStatus.seconds_remaining;
 
         // If time expired, return flag for frontend to handle
         if (secondsRemaining <= 0) {
@@ -340,16 +390,7 @@ exports.saveAnswer = async (req, res) => {
             return res.status(400).json({ message: 'selected_option must be A, B, C, D or null' });
         }
 
-        // First, finalize attempt if deadline passed (idempotent helper)
-        const finalized = await finalizeAttempt(attemptId, 'time_up');
-        if (finalized.error) {
-            return res.status(404).json({ message: finalized.error });
-        }
-        if (finalized.finalized) {
-            return res.status(400).json({ message: 'Time has expired for this attempt', time_expired: true });
-        }
-
-        // Get attempt with test info (re-fetch in case it was just finalized)
+        // Get attempt with test info first (need it for ownership and deadline check)
         const [attempts] = await pool.query(
             `SELECT a.attempt_id, a.user_id, a.test_id, a.start_time, a.end_time, t.duration_min
              FROM attempts a
@@ -372,6 +413,21 @@ exports.saveAnswer = async (req, res) => {
         // Check if attempt is already finished
         if (attempt.end_time) {
             return res.status(400).json({ message: 'This attempt has already been submitted', finished: true });
+        }
+
+        // Check if deadline has passed using shared SQL function
+        const conn = await pool.getConnection();
+        try {
+            const deadlineStatus = await getAttemptDeadlineStatus(conn, attemptId);
+            if (deadlineStatus && deadlineStatus.deadline_passed) {
+                // Deadline passed - finalize with time_up reason
+                const finalized = await finalizeAttempt(attemptId, 'time_up');
+                if (finalized.finalized) {
+                    return res.status(400).json({ message: 'Time has expired for this attempt', time_expired: true });
+                }
+            }
+        } finally {
+            conn.release();
         }
 
         // Check if question belongs to this test

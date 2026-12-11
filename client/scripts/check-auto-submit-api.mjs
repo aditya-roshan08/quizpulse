@@ -638,11 +638,105 @@ async function runCheck8_ResultAndAttemptAPIFields(studentToken, adminToken) {
 }
 
 // ============================================================
+// CHECK 9: Regression - saveAnswer works on fresh attempt, blocks after deadline
+// ============================================================
+async function runCheck9_SaveAnswerRegression(studentToken, adminToken) {
+  console.log('\n=== CHECK 9: Regression - saveAnswer works on fresh attempt, expires after deadline ===\n');
+  const { check, getSummary } = makeCheckFn();
+
+  // Test 1: Fresh attempt - save answer should work
+  const testId1 = await createTestWithQuestions(adminToken, {
+    title: makeCheckTitle('Check9-Fresh'),
+    leave_limit: 0,
+    idle_timeout_seconds: 0,
+    duration_min: 10
+  });
+
+  try {
+    const attemptId = await startAttempt(studentToken, testId1);
+    console.log(`  Created fresh attempt: ${attemptId}`);
+
+    // Get the first question ID from the attempt API (questions is an array)
+    const attemptRes1 = await getAttempt(studentToken, attemptId);
+    const questions = attemptRes1.data.questions;
+    if (!questions || questions.length === 0) throw new Error('No questions found');
+    const firstQId = questions[0].q_id;
+    console.log(`  Using question ID: ${firstQId}`);
+
+    // Save answer immediately - should succeed (HTTP 200)
+    const saveRes = await apiRequest(studentToken, 'PUT', `/attempts/${attemptId}/answer`, {
+      q_id: firstQId,
+      selected_option: 'B',
+      is_marked: false
+    });
+    await check('Fresh attempt: save answer returns 200', async () => saveRes.status === 200);
+    await check('Fresh attempt: save answer returns success message', async () => saveRes.data.success === true);
+
+    // Verify attempt API shows saved answer and ~600 seconds remaining
+    const attemptRes = await getAttempt(studentToken, attemptId);
+    await check('Attempt API shows answer saved', async () => {
+      return attemptRes.data.answers && attemptRes.data.answers[firstQId] && attemptRes.data.answers[firstQId].selected_option === 'B';
+    });
+    await check('Attempt API shows ~600 seconds remaining (580-600)', async () => {
+      return attemptRes.data.seconds_remaining >= 580 && attemptRes.data.seconds_remaining <= 600;
+    });
+    await check('Attempt API shows end_time is null', async () => attemptRes.data.end_time === null);
+
+  } finally {
+    await apiRequest(adminToken, 'DELETE', `/tests/${testId1}`);
+  }
+
+  // Test 2: Expired attempt - save answer should fail with 400 time_expired
+  // Use a 1-minute test and wait for it to expire
+  const testId2 = await createTestWithQuestions(adminToken, {
+    title: makeCheckTitle('Check9-Expired'),
+    leave_limit: 0,
+    idle_timeout_seconds: 0,
+    duration_min: 1
+  });
+
+  try {
+    const attemptId = await startAttempt(studentToken, testId2);
+    console.log(`  Created 1-minute attempt: ${attemptId}, waiting for expiry...`);
+
+    // Get the first question ID
+    const attemptRes2 = await getAttempt(studentToken, attemptId);
+    const questions2 = attemptRes2.data.questions;
+    if (!questions2 || questions2.length === 0) throw new Error('No questions found');
+    const firstQId2 = questions2[0].q_id;
+
+    // Wait for deadline to pass (70 seconds to be safe)
+    await new Promise(r => setTimeout(r, 70000));
+
+    // Try to save answer - should fail with 400 time_expired
+    const saveRes = await apiRequest(studentToken, 'PUT', `/attempts/${attemptId}/answer`, {
+      q_id: firstQId2,
+      selected_option: 'B',
+      is_marked: false
+    });
+    await check('Expired attempt: save answer returns 400', async () => saveRes.status === 400);
+    await check('Expired attempt: error message indicates time expired', async () => {
+      return saveRes.data.message === 'Time has expired for this attempt' && saveRes.data.time_expired === true;
+    });
+
+    // Verify attempt was finalized with reason 'time_up'
+    const resultRes = await getResult(studentToken, attemptId);
+    await check('Result shows submit_reason = time_up', async () => resultRes.data.submit_reason === 'time_up');
+    await check('Result shows end_time is set', async () => resultRes.data.end_time !== null);
+
+  } finally {
+    await apiRequest(adminToken, 'DELETE', `/tests/${testId2}`);
+  }
+
+  return getSummary();
+}
+
+// ============================================================
 // Main
 // ============================================================
 async function main() {
   console.log('=====================================');
-  console.log('  Auto-Submit API - 8 Checks');
+  console.log('  Auto-Submit API - 9 Checks');
   console.log('=====================================');
 
   await checkReachability();
@@ -681,6 +775,9 @@ async function main() {
 
   const r8 = await runCheck8_ResultAndAttemptAPIFields(studentToken, adminToken);
   results.push({ name: 'Check 8: Result/attempt API fields correct', passed: r8.passed === r8.total });
+
+  const r9 = await runCheck9_SaveAnswerRegression(studentToken, adminToken);
+  results.push({ name: 'Check 9: Regression - saveAnswer works fresh, blocks expired', passed: r9.passed === r9.total });
 
   // Summary
   console.log('\n=====================================');

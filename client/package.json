@@ -15,7 +15,8 @@
     "check:tabswitch": "node scripts/check-tab-switch.mjs",
     "check:rules": "node scripts/check-exam-rules.mjs",
     "check:autosubmit": "node scripts/check-auto-submit.mjs",
-    "check:autosubmit:api": "node scripts/check-auto-submit-api.mjs"
+    "check:autosubmit:api": "node scripts/check-auto-submit-api.mjs",
+    "check:autosubmit:browser": "node scripts/check-auto-submit-browser.mjs"
   },
   "dependencies": {
     "axios": "^1.21.1",
