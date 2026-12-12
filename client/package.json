@@ -16,7 +16,8 @@
     "check:rules": "node scripts/check-exam-rules.mjs",
     "check:autosubmit": "node scripts/check-auto-submit.mjs",
     "check:autosubmit:api": "node scripts/check-auto-submit-api.mjs",
-    "check:autosubmit:browser": "node scripts/check-auto-submit-browser.mjs"
+    "check:autosubmit:browser": "node scripts/check-auto-submit-browser.mjs",
+    "check:leaveui": "node scripts/check-leave-ui.mjs"
   },
   "dependencies": {
     "axios": "^1.21.1",

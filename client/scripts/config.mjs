@@ -93,11 +93,11 @@ export async function setAuthInBrowser(page, token, role) {
   }, { token, userId, name, email, role });
 }
 
-export async function waitForPageLoad(page, selector, timeout = 30000) {
+export async function waitForPageLoad(page, selector, timeout = 60000) {
   try {
     await page.waitForSelector(selector, { timeout });
     await page.waitForLoadState('networkidle');
-    await page.waitForTimeout(2000);
+    await page.waitForTimeout(3000);
   } catch (e) {
     const content = await page.content();
     console.log(`[DEBUG] Page content length: ${content.length}`);

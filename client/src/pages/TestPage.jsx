@@ -2,7 +2,7 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import api from '../api';
-import { Clock, Flag, Check, ChevronLeft, ChevronRight, X, AlertTriangle, MousePointer2, Key } from 'lucide-react';
+import { Clock, Flag, Check, ChevronLeft, ChevronRight, X, AlertTriangle } from 'lucide-react';
 
 export default function TestPage() {
     const { attemptId } = useParams();
@@ -32,7 +32,6 @@ export default function TestPage() {
 
     // Exam rules from server
     const [leaveLimit, setLeaveLimit] = useState(1);
-    const [idleTimeoutSeconds, setIdleTimeoutSeconds] = useState(0);
 
     // Focus/leave page tracking
     const [focusEventCount, setFocusEventCount] = useState(0);
@@ -40,17 +39,18 @@ export default function TestPage() {
     const focusModalCountRef = useRef(0);
     const awayStartRef = useRef(null);
     const isAwayRef = useRef(false);
-    const hasWarnedRef = useRef(false);
     const episodeSourceRef = useRef(null);
     const blurTimeoutRef = useRef(null);
     const wasBlurredRef = useRef(false);
+    const pendingEpisodeRef = useRef(false); // Track if we sent event but haven't shown modal
 
-    // Idle tracking
-    const [idleWarning, setIdleWarning] = useState(null); // { remaining: seconds }
-    const idleTimerRef = useRef(null);
-    const idleWarningTimerRef = useRef(null);
-    const lastActivityRef = useRef(Date.now());
-    const idleWarningSentRef = useRef(false);
+    // Idle tracking disabled per requirements (will be built in next task)
+    // const [idleTimeoutSeconds, setIdleTimeoutSeconds] = useState(0);
+    // const [idleWarning, setIdleWarning] = useState(null);
+    // const idleTimerRef = useRef(null);
+    // const idleWarningTimerRef = useRef(null);
+    // const lastActivityRef = useRef(Date.now());
+    // const idleWarningSentRef = useRef(false);
 
     // Auto-submit when timer reaches 0
     const handleAutoSubmit = useCallback(async () => {
@@ -59,8 +59,7 @@ export default function TestPage() {
 
         if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
         if (syncIntervalRef.current) clearInterval(syncIntervalRef.current);
-        if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
-        if (idleWarningTimerRef.current) clearTimeout(idleWarningTimerRef.current);
+        // idleTimerRef and idleWarningTimerRef are disabled per requirements
 
         setSaveStatus('saving');
         setSaveError('Time is up! Submitting...');
@@ -74,7 +73,7 @@ export default function TestPage() {
         }
     }, [attemptId, navigate, submitted]);
 
-    // Send event to server with keepalive
+    // Send event to server with keepalive (sent at episode START)
     const sendEvent = useCallback(async (type, awaySeconds = 0) => {
         if (autoSubmittedRef.current) return null;
         try {
@@ -99,89 +98,79 @@ export default function TestPage() {
         }
     }, [attemptId]);
 
-    // Handle focus event response
-    const handleFocusEventResponse = useCallback(async (awaySeconds) => {
-        const result = await sendEvent('left_page', awaySeconds);
+    // Handle the response from sending left_page event at episode START
+    const handleLeftPageResponse = useCallback(async (result) => {
         if (!result) return;
 
         if (result.auto_submitted) {
             autoSubmittedRef.current = true;
             if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
             if (syncIntervalRef.current) clearInterval(syncIntervalRef.current);
-            if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
-            if (idleWarningTimerRef.current) clearTimeout(idleWarningTimerRef.current);
+            // idleTimerRef and idleWarningTimerRef disabled per requirements
 
-            // Show auto-submit overlay briefly, then navigate
+            // Show auto-submit overlay immediately (works in background tab)
             setSaveStatus('saving');
             setSaveError('You left the test page. Submitting automatically...');
             setTimeout(() => navigate(`/result/${attemptId}`), 1000);
             return;
         }
 
-        // Not auto-submitted - update count and show modal when user returns
+        // Not auto-submitted: store count, mark that we need to show modal on return
         setFocusEventCount(result.count);
         focusModalCountRef.current = result.count;
-    }, [attemptId, navigate, sendEvent]);
+        pendingEpisodeRef.current = true;
+    }, [attemptId, navigate]);
 
-    // Handle idle event response
-    const handleIdleEventResponse = useCallback(async (type) => {
-        const result = await sendEvent(type);
-        if (!result) return;
+    // Send left_page event at episode START
+    const sendLeftPageEvent = useCallback(async () => {
+        // Don't send if already auto-submitted, submitted, or no timer yet
+        if (autoSubmittedRef.current || submitted || secondsRemaining === null || secondsRemaining <= 0) return;
+        if (showSubmitModal) return; // Don't record while submit modal is open
 
-        if (result.auto_submitted) {
-            autoSubmittedRef.current = true;
-            if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
-            if (syncIntervalRef.current) clearInterval(syncIntervalRef.current);
-            if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
-            if (idleWarningTimerRef.current) clearTimeout(idleWarningTimerRef.current);
+        const result = await sendEvent('left_page', 0);
+        await handleLeftPageResponse(result);
+    }, [autoSubmittedRef, submitted, secondsRemaining, showSubmitModal, sendEvent, handleLeftPageResponse]);
 
-            setIdleWarning(null);
-            setSaveStatus('saving');
-            setSaveError('No activity detected. Submitting automatically...');
-            setTimeout(() => navigate(`/result/${attemptId}`), 1000);
-        }
-    }, [attemptId, navigate, sendEvent]);
+    // Idle event handling is disabled per requirements (will be built in next task)
+    // const handleIdleEventResponse = useCallback(async (type) => { ... }, [...]);
 
     // Handle visibility change (tab switch, minimize) - PRIMARY detector
+    // Sends left_page event at episode START (when page becomes hidden)
     const handleVisibilityChange = useCallback(() => {
         if (showSubmitModal || autoSubmittedRef.current || submitted || secondsRemaining === null || secondsRemaining <= 0) {
             return;
         }
 
-        const now = Date.now();
-
         if (document.hidden) {
-            // Page became hidden - start away episode
+            // Page became hidden - start away episode, send event NOW
             if (!isAwayRef.current && episodeSourceRef.current !== 'blur') {
                 isAwayRef.current = true;
-                awayStartRef.current = now;
-                hasWarnedRef.current = false;
+                awayStartRef.current = Date.now();
                 episodeSourceRef.current = 'visibility';
+                // Send event immediately at episode start (with keepalive)
+                sendLeftPageEvent();
             }
         } else {
             // Page became visible - end away episode
-            if (isAwayRef.current && awayStartRef.current && episodeSourceRef.current === 'visibility') {
-                const awayMs = now - awayStartRef.current;
-                const awaySeconds = Math.floor(awayMs / 1000);
+            if (isAwayRef.current && episodeSourceRef.current === 'visibility') {
                 isAwayRef.current = false;
                 awayStartRef.current = null;
                 episodeSourceRef.current = null;
-
-                if (awaySeconds >= 1 && !hasWarnedRef.current) {
-                    hasWarnedRef.current = true;
-                    handleFocusEventResponse(awaySeconds);
+                // If we sent event and it wasn't auto-submitted, show modal now
+                if (pendingEpisodeRef.current) {
+                    pendingEpisodeRef.current = false;
+                    setShowFocusModal(true);
                 }
             }
         }
-    }, [showSubmitModal, submitted, secondsRemaining, handleFocusEventResponse]);
+    }, [showSubmitModal, submitted, secondsRemaining, autoSubmittedRef, sendLeftPageEvent]);
 
     // Handle window blur (BACKUP detector)
+    // Starts away episode after 1500ms blur (ignores quick blurs from browser buttons)
     const handleBlur = useCallback(() => {
         if (showSubmitModal || autoSubmittedRef.current || submitted || secondsRemaining === null || secondsRemaining <= 0) {
             return;
         }
-
-        const now = Date.now();
 
         // Only start if not already away AND visibilitychange isn't tracking
         if (!isAwayRef.current && episodeSourceRef.current !== 'visibility') {
@@ -189,14 +178,15 @@ export default function TestPage() {
             blurTimeoutRef.current = setTimeout(() => {
                 if (!isAwayRef.current && episodeSourceRef.current !== 'visibility') {
                     isAwayRef.current = true;
-                    awayStartRef.current = now;
-                    hasWarnedRef.current = false;
+                    awayStartRef.current = Date.now();
                     episodeSourceRef.current = 'blur';
                     wasBlurredRef.current = true;
+                    // Send event at episode start (after 1500ms threshold)
+                    sendLeftPageEvent();
                 }
             }, 1500);
         }
-    }, [showSubmitModal, submitted, secondsRemaining]);
+    }, [showSubmitModal, submitted, secondsRemaining, autoSubmittedRef, sendLeftPageEvent]);
 
     const handleFocus = useCallback(() => {
         if (showSubmitModal || autoSubmittedRef.current || submitted || secondsRemaining === null || secondsRemaining <= 0) {
@@ -209,68 +199,25 @@ export default function TestPage() {
             blurTimeoutRef.current = null;
         }
 
-        const now = Date.now();
-
         // Only end if we started this episode via blur (and it passed the 1500ms threshold)
         if (isAwayRef.current && awayStartRef.current && episodeSourceRef.current === 'blur' && wasBlurredRef.current) {
-            const awayMs = now - awayStartRef.current;
-            const awaySeconds = Math.floor(awayMs / 1000);
             isAwayRef.current = false;
             awayStartRef.current = null;
             episodeSourceRef.current = null;
             wasBlurredRef.current = false;
-
-            if (awaySeconds >= 1 && !hasWarnedRef.current) {
-                hasWarnedRef.current = true;
-                handleFocusEventResponse(awaySeconds);
+            // If we sent event and it wasn't auto-submitted, show modal now
+            if (pendingEpisodeRef.current) {
+                pendingEpisodeRef.current = false;
+                setShowFocusModal(true);
             }
         } else if (!wasBlurredRef.current) {
             // Quick blur (< 1500ms) - ignore
             wasBlurredRef.current = false;
         }
-    }, [showSubmitModal, submitted, secondsRemaining, handleFocusEventResponse]);
+    }, [showSubmitModal, submitted, secondsRemaining, autoSubmittedRef]);
 
-    // Activity detection for idle tracking
-    const handleActivity = useCallback(() => {
-        if (autoSubmittedRef.current || submitted || secondsRemaining === null || secondsRemaining <= 0) {
-            return;
-        }
-        if (idleTimeoutSeconds <= 0) return;
-
-        const now = Date.now();
-        // Throttle: only process once per 500ms
-        if (now - lastActivityRef.current < 500) return;
-        lastActivityRef.current = now;
-
-        // Reset idle timer
-        if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
-        if (idleWarningTimerRef.current) clearTimeout(idleWarningTimerRef.current);
-        setIdleWarning(null);
-        idleWarningSentRef.current = false;
-
-        // Set new idle timer: trigger warning at (idleTimeoutSeconds - 10) seconds
-        const warningDelay = (idleTimeoutSeconds - 10) * 1000;
-        if (warningDelay > 0) {
-            idleTimerRef.current = setTimeout(() => {
-                if (autoSubmittedRef.current || submitted) return;
-                setIdleWarning({ remaining: 10 });
-                idleWarningSentRef.current = true;
-                handleIdleEventResponse('idle_warning');
-
-                // Start countdown from 10
-                let countdown = 10;
-                idleWarningTimerRef.current = setInterval(() => {
-                    countdown--;
-                    if (countdown <= 0) {
-                        clearInterval(idleWarningTimerRef.current);
-                        handleIdleEventResponse('idle_timeout');
-                    } else if (!autoSubmittedRef.current && !submitted) {
-                        setIdleWarning({ remaining: countdown });
-                    }
-                }, 1000);
-            }, warningDelay);
-        }
-    }, [idleTimeoutSeconds, submitted, secondsRemaining, handleIdleEventResponse]);
+    // Idle tracking disabled per requirements (will be built in next task)
+    // const handleActivity = useCallback(() => { ... }, [...]);
 
     // Attach/detach focus/blur and visibilitychange listeners
     useEffect(() => {
@@ -288,22 +235,8 @@ export default function TestPage() {
         };
     }, [secondsRemaining, handleVisibilityChange, handleBlur, handleFocus]);
 
-    // Attach/detach activity listeners for idle tracking
-    useEffect(() => {
-        if (secondsRemaining === null || idleTimeoutSeconds <= 0) return;
-
-        const events = ['mousemove', 'mousedown', 'pointerdown', 'keydown', 'touchstart', 'wheel', 'scroll', 'click'];
-        events.forEach(evt => window.addEventListener(evt, handleActivity, { passive: true }));
-
-        // Initialize idle timer on mount
-        handleActivity();
-
-        return () => {
-            events.forEach(evt => window.removeEventListener(evt, handleActivity));
-            if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
-            if (idleWarningTimerRef.current) clearTimeout(idleWarningTimerRef.current);
-        };
-    }, [secondsRemaining, idleTimeoutSeconds, handleActivity]);
+    // Idle tracking disabled per requirements (will be built in next task)
+    // useEffect(() => { ... }, [...]);
 
     // Fetch attempt details on mount
     useEffect(() => {
@@ -321,7 +254,8 @@ export default function TestPage() {
                 const secs = Math.max(0, Number(res.data.seconds_remaining) || 0);
                 setSecondsRemaining(secs);
                 setLeaveLimit(res.data.leave_limit ?? 1);
-                setIdleTimeoutSeconds(res.data.idle_timeout_seconds ?? 0);
+                // idleTimeoutSeconds disabled per requirements (will be built in next task)
+                // setIdleTimeoutSeconds(res.data.idle_timeout_seconds ?? 0);
                 setFocusEventCount(res.data.left_count ?? 0);
                 focusModalCountRef.current = res.data.left_count ?? 0;
 
@@ -537,8 +471,7 @@ export default function TestPage() {
 
         if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
         if (syncIntervalRef.current) clearInterval(syncIntervalRef.current);
-        if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
-        if (idleWarningTimerRef.current) clearTimeout(idleWarningTimerRef.current);
+        // idleTimerRef and idleWarningTimerRef disabled per requirements
 
         setSaving(true);
         setSaveStatus('saving');
@@ -619,8 +552,7 @@ export default function TestPage() {
         return () => {
             if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
             if (syncIntervalRef.current) clearInterval(syncIntervalRef.current);
-            if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
-            if (idleWarningTimerRef.current) clearTimeout(idleWarningTimerRef.current);
+            // idleTimerRef and idleWarningTimerRef disabled per requirements
             if (blurTimeoutRef.current) clearTimeout(blurTimeoutRef.current);
         };
     }, []);
@@ -639,6 +571,15 @@ export default function TestPage() {
     const progressPercent = totalQuestions > 0 ? Math.round((answeredCount / totalQuestions) * 100) : 0;
 
     const timerPillClass = secondsRemaining <= 60 ? 'danger' : secondsRemaining <= 300 ? 'warning' : '';
+
+    // Compute leaves left for top bar rule status
+    const leavesLeft = leaveLimit > 0 ? leaveLimit - focusEventCount : 0;
+    const showRuleStatus = leaveLimit > 0;
+    const ruleStatusText = leaveLimit === 1
+        ? 'Do not leave this page'
+        : leaveLimit > 1
+            ? `Leaves left: ${Math.max(0, leavesLeft)}`
+            : '';
 
     // Loading state
     if (loading) {
@@ -727,45 +668,44 @@ export default function TestPage() {
             )}
 
             {/* Sticky Top Bar */}
-            <header className="test-topbar">
-                <div className="test-topbar-inner">
-                    <div className="test-topbar-left">
-                        <h1 className="test-topbar-title">{data.test_title}</h1>
-                        <span className="badge badge-primary test-topbar-subject">{data.subject}</span>
-                        {/* Focus event badge */}
-                        {focusEventCount > 0 && (
-                            <span className="badge badge-warning test-focus-badge ml-2" role="status" aria-live="polite">
-                                <AlertTriangle className="icon-xs mr-1" aria-hidden="true" />
-                                {leaveLimit > 0
-                                    ? `Left page: ${focusEventCount}/${leaveLimit}`
-                                    : `Left page: ${focusEventCount}`}
-                            </span>
-                        )}
-                        {/* Idle warning badge */}
-                        {idleWarning && (
-                            <span className="badge badge-danger test-idle-badge ml-2" role="status" aria-live="polite">
-                                <MousePointer2 className="icon-xs mr-1" aria-hidden="true" />
-                                <Key className="icon-xs mr-1" aria-hidden="true" />
-                                No activity: {idleWarning.remaining}s
-                            </span>
-                        )}
-                    </div>
-                    <div className="test-topbar-right">
-                        <div className={`timer-pill ${timerPillClass}`} role="timer" aria-live="polite" aria-label={`Time remaining: ${formatTime(secondsRemaining)}`}>
-                            <Clock className="timer-pill-icon" aria-hidden="true" />
-                            <span>{formatTime(secondsRemaining)}</span>
-                        </div>
-                        <button
-                            onClick={handleSubmitClick}
-                            disabled={secondsRemaining <= 0 || submitted || autoSubmittedRef.current}
-                            className="btn btn-primary"
-                            aria-label="Submit test"
-                        >
-                            Submit Test
-                        </button>
-                    </div>
+    <header className="test-topbar">
+        <div className="test-topbar-inner">
+            <div className="test-topbar-left">
+                <h1 className="test-topbar-title">{data.test_title}</h1>
+                <span className="badge badge-primary test-topbar-subject">{data.subject}</span>
+                {/* Leave rule status - always shown when leave_limit > 0 */}
+                {showRuleStatus && (
+                    <span className="badge badge-info test-rule-badge ml-2" role="status" aria-live="polite">
+                        <AlertTriangle className="icon-xs mr-1" aria-hidden="true" />
+                        {ruleStatusText}
+                    </span>
+                )}
+                {/* Focus event badge - shows count when > 0 */}
+                {focusEventCount > 0 && (
+                    <span className="badge badge-warning test-focus-badge ml-2" role="status" aria-live="polite">
+                        <AlertTriangle className="icon-xs mr-1" aria-hidden="true" />
+                        {leaveLimit > 0
+                            ? `Left page: ${focusEventCount}/${leaveLimit}`
+                            : `Left page: ${focusEventCount}`}
+                    </span>
+                )}
+            </div>
+            <div className="test-topbar-right">
+                <div className={`timer-pill ${timerPillClass}`} role="timer" aria-live="polite" aria-label={`Time remaining: ${formatTime(secondsRemaining)}`}>
+                    <Clock className="timer-pill-icon" aria-hidden="true" />
+                    <span>{formatTime(secondsRemaining)}</span>
                 </div>
-            </header>
+                <button
+                    onClick={handleSubmitClick}
+                    disabled={secondsRemaining <= 0 || submitted || autoSubmittedRef.current}
+                    className="btn btn-primary"
+                    aria-label="Submit test"
+                >
+                    Submit Test
+                </button>
+            </div>
+        </div>
+    </header>
 
             {/* Progress Bar */}
             <div className="test-progress">
@@ -986,20 +926,6 @@ export default function TestPage() {
                 </div>
             )}
 
-            {/* Idle Warning Banner */}
-            {idleWarning && (
-                <div className="idle-warning-banner" role="alert" aria-live="assertive">
-                    <div className="idle-warning-content">
-                        <span className="idle-warning-icon">
-                            <MousePointer2 className="icon-sm" aria-hidden="true" />
-                            <Key className="icon-sm" aria-hidden="true" />
-                        </span>
-                        <span className="idle-warning-text">
-                            No activity detected. Your test will be submitted in <strong>{idleWarning.remaining}</strong> seconds. Move the mouse or press a key to continue.
-                        </span>
                     </div>
-                </div>
-            )}
-        </div>
     );
 }

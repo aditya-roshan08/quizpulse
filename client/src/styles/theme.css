@@ -3244,6 +3244,54 @@ select.input:focus {
   }
 }
 
+@media (max-width: 400px) {
+  /* Extra small screens (e.g., 375px) - prevent horizontal scroll */
+  .palette-grid {
+    grid-template-columns: repeat(5, 1fr);
+  }
+
+  .test-topbar {
+    padding: var(--space-3) var(--space-3);
+  }
+
+  .test-topbar-title {
+    font-size: 16px;
+  }
+
+  .test-progress {
+    padding: var(--space-3) var(--space-3);
+  }
+
+  .test-content {
+    padding: var(--space-3);
+    gap: var(--space-3);
+  }
+
+  .question-card {
+    padding: var(--space-3);
+  }
+
+  .option-card {
+    padding: var(--space-2) var(--space-3);
+    min-height: 44px;
+  }
+
+  .option-letter-circle {
+    width: 28px;
+    height: 28px;
+    font-size: 12px;
+  }
+
+  .option-text {
+    font-size: 13px;
+  }
+
+  /* Prevent horizontal overflow on test page */
+  .test-page {
+    overflow-x: hidden;
+  }
+}
+
 /* ============================
    Result Page (Redesigned)
    ============================ */
