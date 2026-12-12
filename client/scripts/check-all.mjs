@@ -4,6 +4,8 @@
 import { spawn } from 'child_process';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
+import { API_BASE } from './config.mjs';
+// Use native fetch (Node.js 18+)
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -37,6 +39,45 @@ async function runScript(script) {
   });
 }
 
+async function verifyNoLeftoverCheckTests(adminToken) {
+  console.log('\n=== FINAL VERIFICATION: No leftover ZZ-CHECK- tests ===\n');
+
+  try {
+    // Get all tests
+    const res = await fetch(`${API_BASE}/tests`, {
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${adminToken}`
+      }
+    });
+
+    if (!res.ok) {
+      console.log('  Could not fetch tests for verification');
+      return false;
+    }
+
+    const data = await res.json();
+    const tests = data.tests || [];
+
+    // Check for ZZ-CHECK- tests
+    const checkTests = tests.filter(t => t.title.startsWith('ZZ-CHECK-'));
+
+    if (checkTests.length > 0) {
+      console.log(`  ❌ FOUND ${checkTests.length} leftover ZZ-CHECK- test(s):`);
+      for (const test of checkTests) {
+        console.log(`    - ${test.title} (id: ${test.test_id})`);
+      }
+      return false;
+    } else {
+      console.log('  ✅ No leftover ZZ-CHECK- tests found');
+      return true;
+    }
+  } catch (err) {
+    console.log('  Error during verification:', err.message);
+    return false;
+  }
+}
+
 async function main() {
   console.log('╔══════════════════════════════════════════════════════════════╗');
   console.log('║                    FULL TEST SUITE RUNNER                    ║');
@@ -47,6 +88,32 @@ async function main() {
   for (const script of scripts) {
     const result = await runScript(script);
     results.push(result);
+  }
+
+  // Final cleanup verification
+  console.log('\n' + '='.repeat(60));
+  console.log('  Running final cleanup verification');
+  console.log('='.repeat(60));
+
+  // Need admin token for verification
+  const { CREDENTIALS } = await import('./config.mjs');
+  const adminRes = await fetch(`${API_BASE}/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      email: CREDENTIALS.admin.email,
+      password: CREDENTIALS.admin.password
+    })
+  });
+
+  let cleanupPassed = false;
+  if (adminRes.ok) {
+    const adminData = await adminRes.json();
+    if (adminData.token) {
+      cleanupPassed = await verifyNoLeftoverCheckTests(adminData.token);
+    }
+  } else {
+    console.log('  Could not login as admin for cleanup verification');
   }
 
   console.log('\n\n');
@@ -60,6 +127,11 @@ async function main() {
     console.log(`  ${status}  ${result.name} (${result.file})`);
     if (!result.passed) allPassed = false;
   }
+
+  // Add cleanup verification to summary
+  const cleanupStatus = cleanupPassed ? '✅ PASS' : '❌ FAIL';
+  console.log(`  ${cleanupStatus}  cleanup:no-leftover-zzcheck (verification)`);
+  if (!cleanupPassed) allPassed = false;
 
   console.log('\n' + '='.repeat(60));
   if (allPassed) {

@@ -3,7 +3,9 @@
 // Run with: npm run check:rules
 
 import { chromium } from '@playwright/test';
-import { execSync } from 'child_process';
+import { spawnSync, execSync } from 'child_process';
+import { fileURLToPath } from 'url';
+import { dirname, join } from 'path';
 import {
   API_BASE,
   FRONTEND_BASE,
@@ -78,19 +80,24 @@ async function cleanupLeftoverCheckTests(adminToken) {
 async function runCheck1_MigrationTwice() {
   console.log('\n=== CHECK 1: Migration runs twice without errors, columns exist ===\n');
 
-  const migrationScript = '../../server/scripts/migrate-exam-rules.js';
+  const __filename = fileURLToPath(import.meta.url);
+  const __dirname = dirname(__filename);
+  const migrationScript = join(__dirname, '..', '..', 'server', 'scripts', 'migrate-exam-rules.js');
+  const serverDir = join(__dirname, '..', '..', 'server');
   let allPassed = true;
 
   // Run 1
   try {
     console.log('  Run 1/2...');
-    const output1 = execSync(`node ${migrationScript}`, {
-      cwd: 'scripts',
+    const result1 = spawnSync('node', [migrationScript], {
+      cwd: serverDir,
       encoding: 'utf8',
-      stdio: 'pipe'
+      stdio: 'pipe',
+      shell: false
     });
-    if (output1.includes('Error') || output1.includes('failed') || output1.includes('Migration failed')) {
-      console.log('✗ Run 1: Error text found in output');
+    const output1 = (result1.stdout?.toString() || '') + (result1.stderr?.toString() || '');
+    if (result1.status !== 0 || output1.includes('Error') || output1.includes('failed') || output1.includes('Migration failed')) {
+      console.log('✗ Run 1: Non-zero exit code or error text found');
       console.log(output1);
       allPassed = false;
     } else {
@@ -98,20 +105,22 @@ async function runCheck1_MigrationTwice() {
     }
   } catch (err) {
     console.log('✗ Run 1: Non-zero exit code');
-    console.log(err.stdout?.toString() || err.message);
+    console.log(err.message);
     allPassed = false;
   }
 
   // Run 2 (should be idempotent)
   try {
     console.log('  Run 2/2...');
-    const output2 = execSync(`node ${migrationScript}`, {
-      cwd: 'scripts',
+    const result2 = spawnSync('node', [migrationScript], {
+      cwd: serverDir,
       encoding: 'utf8',
-      stdio: 'pipe'
+      stdio: 'pipe',
+      shell: false
     });
-    if (output2.includes('Error') || output2.includes('failed') || output2.includes('Migration failed')) {
-      console.log('✗ Run 2: Error text found in output');
+    const output2 = (result2.stdout?.toString() || '') + (result2.stderr?.toString() || '');
+    if (result2.status !== 0 || output2.includes('Error') || output2.includes('failed') || output2.includes('Migration failed')) {
+      console.log('✗ Run 2: Non-zero exit code or error text found');
       console.log(output2);
       allPassed = false;
     } else {
@@ -119,7 +128,7 @@ async function runCheck1_MigrationTwice() {
     }
   } catch (err) {
     console.log('✗ Run 2: Non-zero exit code');
-    console.log(err.stdout?.toString() || err.message);
+    console.log(err.message);
     allPassed = false;
   }
 

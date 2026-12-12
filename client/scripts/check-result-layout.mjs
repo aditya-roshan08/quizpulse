@@ -32,6 +32,7 @@ async function measureResultPage(page, viewportWidth, viewportHeight, label, bas
   const filterPills = page.locator('.review-filter-btn');
   const reviewCards = page.locator('.review-card');
   const reviewOptions = page.locator('.review-option');
+  const alerts = page.locator('.alert');
 
   // 1. No horizontal scrollbar
   const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
@@ -246,6 +247,51 @@ async function measureResultPage(page, viewportWidth, viewportHeight, label, bas
     expected: 'same vertical center within 12px, title left-aligned'
   };
 
+  // 9b. Vertical gap between stacked alerts/notices and next element (>=16px)
+  // Check gap between last alert and next element (review card or footer)
+  const alertCount = await alerts.count();
+  let verticalGapPass = true;
+  let verticalGapDetails = [];
+
+  if (alertCount > 0) {
+    // Get all alerts and their bounding boxes
+    const alertBoxes = [];
+    for (let i = 0; i < alertCount; i++) {
+      const box = await alerts.nth(i).boundingBox();
+      alertBoxes.push(box);
+    }
+
+    // Get next element after alerts (review section or footer)
+    const nextElement = await page.locator('.result-review, .result-footer').first().boundingBox();
+
+    if (alertCount > 0 && alertBoxes[alertCount - 1] && nextElement) {
+      const lastAlertBottom = alertBoxes[alertCount - 1].y + alertBoxes[alertCount - 1].height;
+      const nextElementTop = nextElement.y;
+      const gap = nextElementTop - lastAlertBottom;
+
+      verticalGapPass = gap >= 16;
+      verticalGapDetails = `last alert bottom=${Math.round(lastAlertBottom)}, next element top=${Math.round(nextElementTop)}, gap=${Math.round(gap)}px`;
+    } else if (alertCount > 0) {
+      // Only alerts, no next element - check gap to footer or end
+      const lastAlertBottom = alertBoxes[alertCount - 1].y + alertBoxes[alertCount - 1].height;
+      const footerBox = await page.locator('.result-footer').first().boundingBox();
+      if (footerBox) {
+        const gap = footerBox.y - lastAlertBottom;
+        verticalGapPass = gap >= 16;
+        verticalGapDetails = `last alert bottom=${Math.round(lastAlertBottom)}, footer top=${Math.round(footerBox.y)}, gap=${Math.round(gap)}px`;
+      } else {
+        verticalGapPass = false;
+        verticalGapDetails = 'no next element or footer found';
+      }
+    }
+  }
+
+  results.checks.alertVerticalGap = {
+    pass: verticalGapPass,
+    measured: verticalGapDetails || 'no alerts',
+    expected: 'gap >= 16px between last alert and next element'
+  };
+
   // 9. Filter pills in one row at >=1024, active pill has background
   const pillCount = await filterPills.count();
   let pillsOneRow = true;
@@ -392,6 +438,7 @@ async function runChecks() {
     'scoreOneLine',
     'ringSizeAndCentered',
     'titleSubjectSameRow',
+    'alertVerticalGap',
     'filterPills',
     'reviewCards'
   ];

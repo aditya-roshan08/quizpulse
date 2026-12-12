@@ -3304,6 +3304,13 @@ select.input:focus {
   padding: var(--space-6) 0 var(--space-10); /* Bottom padding for footer in normal flow */
 }
 
+/* Result page inner container: flex column with 24px gap between sections */
+.result-main .container {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6); /* 24px gap between summary, alerts, review, footer */
+}
+
 /* Loading / Error Cards */
 .result-loading-card,
 .result-error-card {
@@ -3335,11 +3342,6 @@ select.input:focus {
 .result-error-card .btn {
   min-width: 200px;
   min-height: 44px;
-}
-
-/* Gap between stacked alerts/notices on result page */
-.result-main .alert + .alert {
-  margin-top: var(--space-6); /* 24px gap */
 }
 
 /* Summary Card */

@@ -1,7 +1,7 @@
 // Test Page: Real test-taking UI with timer, question palette, navigation, auto-save, and submit
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import api from '../api';
+import api, { API_BASE_URL } from '../api';
 import { Clock, Flag, Check, ChevronLeft, ChevronRight, X, AlertTriangle } from 'lucide-react';
 
 export default function TestPage() {
@@ -78,7 +78,7 @@ export default function TestPage() {
         if (autoSubmittedRef.current) return null;
         try {
             const token = localStorage.getItem('token');
-            const response = await fetch(`/api/attempts/${attemptId}/events`, {
+            const response = await fetch(`${API_BASE_URL}/attempts/${attemptId}/events`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',

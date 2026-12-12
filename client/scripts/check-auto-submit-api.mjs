@@ -158,17 +158,17 @@ async function runCheck1_LeaveLimit1AutoSubmits(studentToken, adminToken) {
   console.log('\n=== CHECK 1: leave_limit=1 → auto-submit on 1st left_page ===\n');
   const { check, getSummary } = makeCheckFn();
 
-  const testId = await createTestWithQuestions(adminToken, {
-    title: makeCheckTitle('Check1-Leave1'),
+  // --- Sub-check 1a: 1 correct, 1 wrong, 1 unanswered → score = 1 ---
+  const testId1a = await createTestWithQuestions(adminToken, {
+    title: makeCheckTitle('Check1a-Leave1-Mixed'),
     leave_limit: 1,
     idle_timeout_seconds: 0
   });
 
   try {
-    const attemptId = await startAttempt(studentToken, testId);
-    console.log(`  Created attempt: ${attemptId}`);
+    const attemptId = await startAttempt(studentToken, testId1a);
+    console.log(`  Created attempt (mixed): ${attemptId}`);
 
-    // Get questions to know correct answers (all 'B' in our test setup)
     const attemptRes = await getAttempt(studentToken, attemptId);
     const questions = attemptRes.data.questions;
     if (!questions || questions.length === 0) throw new Error('No questions found');
@@ -197,7 +197,7 @@ async function runCheck1_LeaveLimit1AutoSubmits(studentToken, adminToken) {
 
     // Verify result API shows submit_reason 'left_page' and score
     const resultRes = await getResult(studentToken, attemptId);
-    console.log(`  Result response: status=${resultRes.status}, submit_reason=${resultRes.data?.submit_reason}, score=${resultRes.data?.score}, correct=${resultRes.data?.correct_answers}, wrong=${resultRes.data?.wrong_answers}, unanswered=${resultRes.data?.unanswered}`);
+    console.log(`  Result response: status=${resultRes.status}, submit_reason=${resultRes.data?.submit_reason}, score=${resultRes.data?.score}, correct=${resultRes.data?.correct}, wrong=${resultRes.data?.wrong}, unanswered=${resultRes.data?.unanswered}`);
     await check('Result API status 200', async () => resultRes.status === 200);
     await check('Result API shows submit_reason = left_page', async () => {
       return resultRes.data.submit_reason === 'left_page';
@@ -216,7 +216,65 @@ async function runCheck1_LeaveLimit1AutoSubmits(studentToken, adminToken) {
       return resultRes.data.idle_warnings === 0;
     });
   } finally {
-    await apiRequest(adminToken, 'DELETE', `/tests/${testId}`);
+    await apiRequest(adminToken, 'DELETE', `/tests/${testId1a}`);
+  }
+
+  // --- Sub-check 1b: All answers wrong → score = 0 ---
+  const testId1b = await createTestWithQuestions(adminToken, {
+    title: makeCheckTitle('Check1b-Leave1-AllWrong'),
+    leave_limit: 1,
+    idle_timeout_seconds: 0
+  });
+
+  try {
+    const attemptId = await startAttempt(studentToken, testId1b);
+    console.log(`  Created attempt (all wrong): ${attemptId}`);
+
+    const attemptRes = await getAttempt(studentToken, attemptId);
+    const questions = attemptRes.data.questions;
+    if (!questions || questions.length === 0) throw new Error('No questions found');
+
+    // Answer all questions incorrectly (A instead of B)
+    for (const q of questions) {
+      await apiRequest(studentToken, 'PUT', `/attempts/${attemptId}/answer`, {
+        q_id: q.q_id,
+        selected_option: 'A', // Wrong
+        is_marked: false
+      });
+    }
+
+    // Send one left_page event - triggers auto-submit
+    const eventRes = await recordEvent(studentToken, attemptId, 'left_page', 5);
+    await check('All wrong: First left_page event → auto_submitted: true, reason: left_page', async () => {
+      return eventRes.status === 200 &&
+        eventRes.data.auto_submitted === true &&
+        eventRes.data.reason === 'left_page';
+    });
+
+    // Verify result API shows submit_reason 'left_page' and score = 0
+    const resultRes = await getResult(studentToken, attemptId);
+    console.log(`  Result response (all wrong): status=${resultRes.status}, submit_reason=${resultRes.data?.submit_reason}, score=${resultRes.data?.score}, correct=${resultRes.data?.correct}, wrong=${resultRes.data?.wrong}, unanswered=${resultRes.data?.unanswered}`);
+    await check('All wrong: Result API status 200', async () => resultRes.status === 200);
+    await check('All wrong: Result API shows submit_reason = left_page', async () => {
+      return resultRes.data.submit_reason === 'left_page';
+    });
+    await check('All wrong: Result API shows score = 0', async () => {
+      return resultRes.data.score === 0;
+    });
+    await check('All wrong: Result API shows correct = 0', async () => {
+      return resultRes.data.correct === 0;
+    });
+    await check('All wrong: Result API shows wrong = 3', async () => {
+      return resultRes.data.wrong === 3;
+    });
+    await check('All wrong: Result API shows left_count = 1', async () => {
+      return resultRes.data.left_count === 1;
+    });
+    await check('All wrong: Result API shows idle_warnings = 0', async () => {
+      return resultRes.data.idle_warnings === 0;
+    });
+  } finally {
+    await apiRequest(adminToken, 'DELETE', `/tests/${testId1b}`);
   }
 
   return getSummary();
