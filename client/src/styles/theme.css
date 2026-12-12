@@ -3337,6 +3337,11 @@ select.input:focus {
   min-height: 44px;
 }
 
+/* Gap between stacked alerts/notices on result page */
+.result-main .alert + .alert {
+  margin-top: var(--space-6); /* 24px gap */
+}
+
 /* Summary Card */
 .result-summary {
   margin-bottom: var(--space-6);

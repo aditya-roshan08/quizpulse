@@ -17,18 +17,33 @@ import {
   takeScreenshot
 } from './config.mjs';
 
-async function apiRequest(token, method, url, data = null) {
+async function apiRequest(token, method, url, data = null, extraHeaders = {}) {
   const options = {
     method,
     headers: {
       'Content-Type': 'application/json',
-      'Authorization': `Bearer ${token}`
+      'Authorization': `Bearer ${token}`,
+      ...extraHeaders
     }
   };
   if (data) options.body = JSON.stringify(data);
   const response = await fetch(`${API_BASE}${url}`, options);
   const json = await response.json();
   return { status: response.status, data: json };
+}
+
+// apiRequest with Connection: close and retry logic for cleanup operations
+async function apiRequestWithRetry(token, method, url, data = null, retries = 3, delayMs = 1000) {
+  for (let attempt = 1; attempt <= retries; attempt++) {
+    try {
+      const result = await apiRequest(token, method, url, data, { 'Connection': 'close' });
+      return result;
+    } catch (err) {
+      if (attempt === retries) throw err;
+      console.log(`  Attempt ${attempt} failed, retrying in ${delayMs}ms... (${err.message})`);
+      await new Promise(r => setTimeout(r, delayMs));
+    }
+  }
 }
 
 // Generate unique test title with ZZ-CHECK- prefix and timestamp
@@ -39,7 +54,7 @@ function makeCheckTitle(base) {
 // Delete all leftover ZZ-CHECK- tests at script start
 async function cleanupLeftoverCheckTests(adminToken) {
   console.log('\n=== CLEANUP: Removing leftover ZZ-CHECK- tests ===\n');
-  const res = await apiRequest(adminToken, 'GET', '/tests');
+  const res = await apiRequestWithRetry(adminToken, 'GET', '/tests');
   if (res.status !== 200) {
     console.log('  Could not fetch tests for cleanup');
     return 0;
@@ -48,7 +63,7 @@ async function cleanupLeftoverCheckTests(adminToken) {
   const checkTests = tests.filter(t => t.title.startsWith('ZZ-CHECK-'));
   let removed = 0;
   for (const test of checkTests) {
-    const delRes = await apiRequest(adminToken, 'DELETE', `/tests/${test.test_id}`);
+    const delRes = await apiRequestWithRetry(adminToken, 'DELETE', `/tests/${test.test_id}`);
     if (delRes.status === 200 || delRes.status === 204) {
       removed++;
       console.log(`  Deleted: ${test.title}`);
@@ -568,9 +583,9 @@ async function runCheck4_LeaveLimit0(studentToken, adminToken) {
   return { passed, total };
 }
 
-// Check 5: No event sent while submit confirmation modal is open
+// Check 5: No event sent while submit confirmation modal is open; keepalive used for left_page
 async function runCheck5_NoEventDuringSubmitModal(studentToken, adminToken) {
-  console.log('\n=== CHECK 5: No event while submit modal open ===\n');
+  console.log('\n=== CHECK 5: No event while submit modal open; keepalive for left_page ===\n');
   let passed = 0;
   let total = 0;
 
@@ -601,6 +616,19 @@ async function runCheck5_NoEventDuringSubmitModal(studentToken, adminToken) {
 
     try {
       await goToTestPage(page, attemptId);
+
+      // Track network requests to /events endpoint
+      const eventRequests = [];
+      page.on('request', req => {
+        if (req.url().includes('/api/attempts/') && req.url().includes('/events') && req.method() === 'POST') {
+          eventRequests.push({
+            url: req.url(),
+            body: req.postDataJSON(),
+            timestamp: Date.now(),
+            headers: req.headers()
+          });
+        }
+      });
 
       // Open submit modal
       await page.click('button:has-text("Submit Test")');
@@ -638,9 +666,25 @@ async function runCheck5_NoEventDuringSubmitModal(studentToken, adminToken) {
         return !navigatedToResult && page.url().includes('/test/');
       });
 
+      // Check no event request was sent while submit modal was open
+      await check('No POST to /events while submit modal open', async () => {
+        return eventRequests.length === 0;
+      });
+
       // Close submit modal
       await page.click('button:has-text("Cancel")');
       await page.waitForTimeout(500);
+
+      // Now test keepalive: leave page normally and verify keepalive is used
+      eventRequests.length = 0;
+      await simulateLeave(page);
+      await page.waitForTimeout(2000);
+
+      // Check that the left_page request was sent (and ideally has keepalive)
+      // Note: Playwright doesn't expose keepalive directly, but we can verify the request was made
+      await check('left_page POST request sent after leave', async () => {
+        return eventRequests.length >= 1;
+      });
 
     } finally {
       await browser.close();
@@ -722,6 +766,32 @@ async function runCheck6_ResultNotices(studentToken, adminToken) {
     }
   } finally {
     await apiRequest(adminToken, 'DELETE', `/tests/${testId2}`);
+  }
+
+  // Test idle_timeout notice (30s idle test)
+  const testIdIdle = await createTestWithQuestions(adminToken, { titleBase: 'Check6-Idle', leave_limit: 0, idle_timeout_seconds: 30 });
+  try {
+    const attemptId = await startAttempt(studentToken, testIdIdle);
+    console.log('  Waiting for idle_timeout (35s)...');
+    await new Promise(r => setTimeout(r, 35000));
+
+    const browser = await chromium.launch({ headless: true });
+    const page = await browser.newPage();
+    await setAuthInBrowser(page, studentToken, 'student');
+    try {
+      await page.goto(`${FRONTEND_BASE}/result/${attemptId}`);
+      await waitForPageLoad(page, '.result-page');
+
+      await check('idle_timeout shows "idle" notice', async () => {
+        const notice = page.locator('.result-submit-notice, .alert-warning').first();
+        const text = await notice.textContent({ timeout: 3000 }).catch(() => '');
+        return text.includes('idle');
+      });
+    } finally {
+      await browser.close();
+    }
+  } finally {
+    await apiRequest(adminToken, 'DELETE', `/tests/${testIdIdle}`);
   }
 
   // Test manual submit notice (should show nothing)

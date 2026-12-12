@@ -17,18 +17,33 @@ import {
   takeScreenshot
 } from './config.mjs';
 
-async function apiRequest(token, method, url, data = null) {
+async function apiRequest(token, method, url, data = null, extraHeaders = {}) {
   const options = {
     method,
     headers: {
       'Content-Type': 'application/json',
-      'Authorization': `Bearer ${token}`
+      'Authorization': `Bearer ${token}`,
+      ...extraHeaders
     }
   };
   if (data) options.body = JSON.stringify(data);
   const response = await fetch(`${API_BASE}${url}`, options);
   const json = await response.json();
   return { status: response.status, data: json };
+}
+
+// apiRequest with Connection: close and retry logic for cleanup operations
+async function apiRequestWithRetry(token, method, url, data = null, retries = 3, delayMs = 1000) {
+  for (let attempt = 1; attempt <= retries; attempt++) {
+    try {
+      const result = await apiRequest(token, method, url, data, { 'Connection': 'close' });
+      return result;
+    } catch (err) {
+      if (attempt === retries) throw err;
+      console.log(`  Attempt ${attempt} failed, retrying in ${delayMs}ms... (${err.message})`);
+      await new Promise(r => setTimeout(r, delayMs));
+    }
+  }
 }
 
 // Generate unique test title with ZZ-CHECK- prefix and timestamp
@@ -39,7 +54,7 @@ function makeCheckTitle(base) {
 // Delete all leftover ZZ-CHECK- tests at script start
 async function cleanupLeftoverCheckTests(adminToken) {
   console.log('\n=== CLEANUP: Removing leftover ZZ-CHECK- tests ===\n');
-  const res = await apiRequest(adminToken, 'GET', '/tests');
+  const res = await apiRequestWithRetry(adminToken, 'GET', '/tests');
   if (res.status !== 200) {
     console.log('  Could not fetch tests for cleanup');
     return 0;
@@ -48,7 +63,7 @@ async function cleanupLeftoverCheckTests(adminToken) {
   const checkTests = tests.filter(t => t.title.startsWith('ZZ-CHECK-'));
   let removed = 0;
   for (const test of checkTests) {
-    const delRes = await apiRequest(adminToken, 'DELETE', `/tests/${test.test_id}`);
+    const delRes = await apiRequestWithRetry(adminToken, 'DELETE', `/tests/${test.test_id}`);
     if (delRes.status === 200 || delRes.status === 204) {
       removed++;
       console.log(`  Deleted: ${test.title}`);
