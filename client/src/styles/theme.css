@@ -1511,9 +1511,54 @@ select.input:focus {
   animation: pulse 2s ease-in-out infinite;
 }
 
+/* Inactivity limit badge in top bar */
+.test-idle-badge {
+  display: inline-flex;
+  align-items: center;
+  font-size: 12px;
+}
+
 @keyframes pulse {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.7; }
+}
+
+/* Idle Warning Banner */
+.idle-warning-banner {
+  position: fixed;
+  top: 72px; /* Below sticky topbar */
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9999;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-5);
+  background: var(--color-warning-bg);
+  color: var(--color-warning-text);
+  border: 1px solid var(--color-warning-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-xl);
+  font-size: 14px;
+  font-weight: 500;
+  animation: slideDown 0.3s ease-out;
+  max-width: 90vw;
+}
+
+@keyframes slideDown {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+}
+
+.idle-warning-banner .icon-sm {
+  flex-shrink: 0;
+  color: var(--color-warning-text);
 }
 
 .icon-xs {

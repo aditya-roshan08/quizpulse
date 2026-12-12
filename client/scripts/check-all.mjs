@@ -16,6 +16,7 @@ const scripts = [
   { name: 'check:autosubmit:api', file: 'check-auto-submit-api.mjs' },
   { name: 'check:autosubmit:browser', file: 'check-auto-submit-browser.mjs' },
   { name: 'check:leaveui', file: 'check-leave-ui.mjs' },
+  { name: 'check:idleui', file: 'check-idle-ui.mjs' },
   { name: 'check:admin', file: 'check-admin-layout.mjs' },
   { name: 'check:leaderboard', file: 'check-leaderboard.mjs' },
   { name: 'check:result', file: 'check-result-layout.mjs' }

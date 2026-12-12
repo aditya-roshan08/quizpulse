@@ -16,6 +16,7 @@
     "check:autosubmit:api": "node scripts/check-auto-submit-api.mjs",
     "check:autosubmit:browser": "node scripts/check-auto-submit-browser.mjs",
     "check:leaveui": "node scripts/check-leave-ui.mjs",
+    "check:idleui": "node scripts/check-idle-ui.mjs",
     "check:all": "node scripts/check-all.mjs"
   },
   "dependencies": {
