@@ -14,7 +14,7 @@ export default function ManageQuestions() {
     const [loading, setLoading] = useState(true);
     const [message, setMessage] = useState({ text: '', type: '' });
 
-    // Add/Edit question form state
+    // Add/Edit question form state - keep raw typed text as STRING, validate on Save only
     const [form, setForm] = useState({
         question_text: '',
         opt_a: '',
@@ -22,13 +22,13 @@ export default function ManageQuestions() {
         opt_c: '',
         opt_d: '',
         correct_option: 'A',
-        marks: 1
+        marks: '1'
     });
     const [editingId, setEditingId] = useState(null); // q_id being edited, null = adding new
     const [submitting, setSubmitting] = useState(false);
 
-    // Test rules form state
-    const [rulesForm, setRulesForm] = useState({ leave_limit: 1, idle_timeout_seconds: 120 });
+    // Test rules form state - keep raw typed text as STRING, validate on Save only
+    const [rulesForm, setRulesForm] = useState({ leave_limit: '1', idle_timeout_seconds: '120' });
     const [rulesSaving, setRulesSaving] = useState(false);
 
     // Load user, test, and questions on mount
@@ -53,10 +53,10 @@ export default function ManageQuestions() {
             const res = await api.get(`/tests/${id}`);
             setTest(res.data.test);
             setQuestions(res.data.questions || []);
-            // Initialize rules form with current values
+            // Initialize rules form with current values - keep as STRING for typing
             setRulesForm({
-                leave_limit: res.data.test.leave_limit ?? 1,
-                idle_timeout_seconds: res.data.test.idle_timeout_seconds ?? 120
+                leave_limit: String(res.data.test.leave_limit ?? 1),
+                idle_timeout_seconds: String(res.data.test.idle_timeout_seconds ?? 120)
             });
         } catch (err) {
             setMessage({ text: err.response?.data?.message || 'Failed to load test', type: 'error' });
@@ -72,11 +72,14 @@ export default function ManageQuestions() {
 
     const handleChange = (e) => {
         const { name, value } = e.target;
-        setForm({ ...form, [name]: name === 'marks' ? Number(value) : value });
+        // Keep raw typed text as STRING, validate on Save only
+        setForm({ ...form, [name]: value });
     };
 
     const handleSubmit = async (e) => {
         e.preventDefault();
+        // Convert marks to number for validation (raw input kept as string)
+        const marks = Number(form.marks);
         // Validation
         if (!form.question_text || !form.opt_a || !form.opt_b || !form.opt_c || !form.opt_d) {
             return showMessage('All fields are required', 'error');
@@ -84,19 +87,20 @@ export default function ManageQuestions() {
         if (!['A', 'B', 'C', 'D'].includes(form.correct_option)) {
             return showMessage('Correct option must be A, B, C, or D', 'error');
         }
-        if (!Number.isInteger(form.marks) || form.marks < 1) {
+        if (!Number.isInteger(marks) || marks < 1) {
             return showMessage('Marks must be a positive integer', 'error');
         }
 
         setSubmitting(true);
         try {
+            const payload = { ...form, marks };
             if (editingId) {
                 // Update existing question
-                await api.put(`/questions/${editingId}`, form);
+                await api.put(`/questions/${editingId}`, payload);
                 showMessage('Question updated', 'success');
             } else {
                 // Add new question
-                await api.post(`/tests/${id}/questions`, form);
+                await api.post(`/tests/${id}/questions`, payload);
                 showMessage('Question added', 'success');
             }
             resetForm();
@@ -117,7 +121,7 @@ export default function ManageQuestions() {
             opt_c: question.opt_c,
             opt_d: question.opt_d,
             correct_option: question.correct_option,
-            marks: question.marks
+            marks: String(question.marks)
         });
         // Scroll to form
         document.getElementById('question-form')?.scrollIntoView({ behavior: 'smooth' });
@@ -145,36 +149,40 @@ export default function ManageQuestions() {
             opt_c: '',
             opt_d: '',
             correct_option: 'A',
-            marks: 1
+            marks: '1'
         });
     };
 
-    // Test Rules handlers
+    // Test Rules handlers - keep raw typed text as STRING, validate on Save only
     const handleRulesChange = (e) => {
         const { name, value } = e.target;
-        setRulesForm({ ...rulesForm, [name]: name === 'idle_timeout_seconds' ? (Number(value) || 0) : Number(value) });
+        setRulesForm({ ...rulesForm, [name]: value });
     };
 
     const handleRulesSubmit = async (e) => {
         e.preventDefault();
+        // Convert to numbers for validation (raw input kept as string)
+        const leaveLimit = Number(rulesForm.leave_limit);
+        const idleTimeout = Number(rulesForm.idle_timeout_seconds);
+
         // Validate leave_limit: integer 0-10
-        if (!Number.isInteger(rulesForm.leave_limit) || rulesForm.leave_limit < 0 || rulesForm.leave_limit > 10) {
+        if (!Number.isInteger(leaveLimit) || leaveLimit < 0 || leaveLimit > 10) {
             return showMessage('Leaves before auto-submit must be an integer between 0 and 10', 'error');
         }
         // Validate idle_timeout_seconds: 0 or integer 30-900
-        if (!Number.isInteger(rulesForm.idle_timeout_seconds) || (rulesForm.idle_timeout_seconds !== 0 && (rulesForm.idle_timeout_seconds < 30 || rulesForm.idle_timeout_seconds > 900))) {
+        if (!Number.isInteger(idleTimeout) || (idleTimeout !== 0 && (idleTimeout < 30 || idleTimeout > 900))) {
             return showMessage('Inactivity auto-submit must be 0 or an integer between 30 and 900', 'error');
         }
 
         setRulesSaving(true);
         try {
             await api.put(`/tests/${id}`, {
-                leave_limit: rulesForm.leave_limit,
-                idle_timeout_seconds: rulesForm.idle_timeout_seconds
+                leave_limit: leaveLimit,
+                idle_timeout_seconds: idleTimeout
             });
             showMessage('Test rules updated', 'success');
             // Update test state to reflect new values
-            setTest(prev => prev ? { ...prev, leave_limit: rulesForm.leave_limit, idle_timeout_seconds: rulesForm.idle_timeout_seconds } : null);
+            setTest(prev => prev ? { ...prev, leave_limit: leaveLimit, idle_timeout_seconds: idleTimeout } : null);
         } catch (err) {
             showMessage(err.response?.data?.message || 'Failed to update test rules', 'error');
         } finally {
@@ -256,12 +264,13 @@ export default function ManageQuestions() {
                                                     <span className="text-xs text-gray-500 ml-2">(30 to 900, default 120)</span>
                                                 </label>
                                                 <input
-                                                    type="number"
+                                                    type="text"
+                                                    inputMode="numeric"
+                                                    pattern="[0-9]*"
                                                     id="idle_timeout_seconds"
                                                     name="idle_timeout_seconds"
                                                     value={rulesForm.idle_timeout_seconds}
                                                     onChange={handleRulesChange}
-                                                    min="0"
                                                     className="input"
                                                 />
                                             </div>
@@ -383,12 +392,13 @@ export default function ManageQuestions() {
                                         <div className="form-group">
                                             <label htmlFor="marks" className="label">Marks</label>
                                             <input
-                                                type="number"
+                                                type="text"
+                                                inputMode="numeric"
+                                                pattern="[0-9]*"
                                                 id="marks"
                                                 name="marks"
                                                 value={form.marks}
                                                 onChange={handleChange}
-                                                min="1"
                                                 required
                                                 className="input"
                                             />

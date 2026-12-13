@@ -12,13 +12,13 @@ export default function AdminDashboard() {
     const [loading, setLoading] = useState(true);
     const [message, setMessage] = useState({ text: '', type: '' }); // type: 'success' | 'error'
 
-    // Create test form state
+    // Create test form state - keep raw typed text as STRING, validate on Save only
     const [form, setForm] = useState({
         title: '',
         subject: '',
         duration_min: '',
-        leave_limit: 1,
-        idle_timeout_seconds: 120
+        leave_limit: '1',
+        idle_timeout_seconds: '120'
     });
     const [submitting, setSubmitting] = useState(false);
 
@@ -59,16 +59,20 @@ export default function AdminDashboard() {
         if (!form.title || !form.subject || !form.duration_min) {
             return showMessage('All fields are required', 'error');
         }
+        // Convert to numbers for validation (raw input kept as string)
         const duration = Number(form.duration_min);
+        const leaveLimit = Number(form.leave_limit);
+        const idleTimeout = Number(form.idle_timeout_seconds);
+
         if (!Number.isInteger(duration) || duration < 1) {
             return showMessage('Duration must be a positive integer', 'error');
         }
         // Validate leave_limit: integer 0-10
-        if (!Number.isInteger(form.leave_limit) || form.leave_limit < 0 || form.leave_limit > 10) {
+        if (!Number.isInteger(leaveLimit) || leaveLimit < 0 || leaveLimit > 10) {
             return showMessage('Leaves before auto-submit must be an integer between 0 and 10', 'error');
         }
         // Validate idle_timeout_seconds: 0 or integer 30-900
-        if (!Number.isInteger(form.idle_timeout_seconds) || (form.idle_timeout_seconds !== 0 && (form.idle_timeout_seconds < 30 || form.idle_timeout_seconds > 900))) {
+        if (!Number.isInteger(idleTimeout) || (idleTimeout !== 0 && (idleTimeout < 30 || idleTimeout > 900))) {
             return showMessage('Inactivity auto-submit must be 0 or an integer between 30 and 900', 'error');
         }
 
@@ -78,11 +82,11 @@ export default function AdminDashboard() {
                 title: form.title,
                 subject: form.subject,
                 duration_min: duration,
-                leave_limit: form.leave_limit,
-                idle_timeout_seconds: form.idle_timeout_seconds
+                leave_limit: leaveLimit,
+                idle_timeout_seconds: idleTimeout
             });
             showMessage('Test created successfully', 'success');
-            setForm({ title: '', subject: '', duration_min: '', leave_limit: 1, idle_timeout_seconds: 120 });
+            setForm({ title: '', subject: '', duration_min: '', leave_limit: '1', idle_timeout_seconds: '120' });
             fetchTests();
         } catch (err) {
             showMessage(err.response?.data?.message || 'Failed to create test', 'error');
@@ -182,13 +186,14 @@ export default function AdminDashboard() {
                                         <div className="form-group">
                                             <label htmlFor="duration_min" className="label">Duration (minutes)</label>
                                             <input
-                                                type="number"
+                                                type="text"
+                                                inputMode="numeric"
+                                                pattern="[0-9]*"
                                                 id="duration_min"
                                                 name="duration_min"
                                                 value={form.duration_min}
                                                 onChange={(e) => setForm({ ...form, duration_min: e.target.value })}
                                                 placeholder="30"
-                                                min="1"
                                                 required
                                                 className="input"
                                             />
@@ -215,12 +220,13 @@ export default function AdminDashboard() {
                                                 <span className="text-xs text-gray-500 ml-2">(30 to 900, default 120)</span>
                                             </label>
                                             <input
-                                                type="number"
+                                                type="text"
+                                                inputMode="numeric"
+                                                pattern="[0-9]*"
                                                 id="idle_timeout_seconds"
                                                 name="idle_timeout_seconds"
                                                 value={form.idle_timeout_seconds}
-                                                onChange={(e) => setForm({ ...form, idle_timeout_seconds: Number(e.target.value) || 0 })}
-                                                min="0"
+                                                onChange={(e) => setForm({ ...form, idle_timeout_seconds: e.target.value })}
                                                 className="input"
                                             />
                                         </div>
