@@ -14,8 +14,12 @@ import {
   approxEqual,
   getLuminance,
   contrastRatio,
-  measureDashboard
+  measureDashboard,
+  apiFetch
 } from './config.mjs';
+
+// Legacy alias for backward compat
+const apiRequest = apiFetch;
 
 async function measureAdminDashboard(page, viewportWidth, viewportHeight, label, baselineDashboard) {
   const results = { label, viewportWidth, page: 'admin-dashboard', checks: {} };
@@ -722,14 +726,14 @@ async function runChecks() {
 
   if (totalFailed > 0) {
     console.log(`\n❌ ${totalFailed} check(s) FAILED`);
-    process.exit(1);
+    process.exitCode = 1;
   } else {
     console.log('\n✅ ALL CHECKS PASSED');
-    process.exit(0);
+    process.exitCode = 0;
   }
 }
 
 runChecks().catch(err => {
   console.error('Error:', err);
-  process.exit(1);
+  process.exitCode = 1;
 });

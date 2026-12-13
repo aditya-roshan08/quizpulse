@@ -14,6 +14,9 @@ import {
   approxEqual
 } from './config.mjs';
 
+// Use shared apiFetch from config.mjs (fresh undici Agent per request)
+import { apiFetch } from './config.mjs';
+
 async function measureAuthPage(page, viewportWidth, viewportHeight, label, path) {
   const results = { label, viewportWidth, checks: {} };
 
@@ -326,109 +329,111 @@ async function runChecks() {
   const browser = await chromium.launch({ headless: true });
   const page = await browser.newPage();
 
-  // Track all results
-  const allResults = { login: {}, register: {} };
-  let totalFailed = 0;
+  try {
+    // Track all results
+    const allResults = { login: {}, register: {} };
+    let totalFailed = 0;
 
-  for (const vp of VIEWPORTS) {
-    await page.setViewportSize({ width: vp.width, height: vp.height });
-
-    // Check Login page
-    console.log(`\n--- Checking /login at ${vp.label} ---`);
-    const loginResults = await measureAuthPage(page, vp.width, vp.height, vp.label, '/login');
-    allResults.login[vp.label] = loginResults;
-
-    // Check Register page
-    console.log(`\n--- Checking /register at ${vp.label} ---`);
-    const registerResults = await measureAuthPage(page, vp.width, vp.height, vp.label, '/register');
-    allResults.register[vp.label] = registerResults;
-
-    // Count failures for this viewport
-    for (const [pageName, results] of Object.entries({ login: loginResults, register: registerResults })) {
-      for (const [checkName, check] of Object.entries(results.checks)) {
-        if (!check.pass) totalFailed++;
-      }
-    }
-  }
-
-  await browser.close();
-
-  // Print results table
-  console.log('\n=== AUTH UI CHECK RESULTS ===\n');
-
-  const checkNames = [
-    'passwordToggleCount',
-    'toggleInsideInput',
-    'toggleChangesType',
-    'toggleValueUnchanged',
-    'toggleTypeButton',
-    'toggleAriaLabel',
-    'toggleKeyboard',
-    'toggleNoSubmit',
-    'toggleFocusRing',
-    'noHorizontalScroll',
-    'noConsoleErrors'
-  ];
-
-  // Header
-  let header = 'Check'.padEnd(35);
-  for (const vp of VIEWPORTS) {
-    header += ` | ${vp.label}`.padEnd(12);
-  }
-  console.log(header);
-  console.log('-'.repeat(header.length));
-
-  // Login results
-  console.log('\n--- /login ---');
-  for (const checkName of checkNames) {
-    let row = checkName.padEnd(35);
     for (const vp of VIEWPORTS) {
-      const r = allResults.login[vp.label];
-      const check = r?.checks?.[checkName];
-      if (check) {
-        const status = check.pass ? 'PASS' : 'FAIL';
-        row += ` | ${status}`.padEnd(12);
-      } else {
-        row += ` | N/A`.padEnd(12);
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+
+      // Check Login page
+      console.log(`\n--- Checking /login at ${vp.label} ---`);
+      const loginResults = await measureAuthPage(page, vp.width, vp.height, vp.label, '/login');
+      allResults.login[vp.label] = loginResults;
+
+      // Check Register page
+      console.log(`\n--- Checking /register at ${vp.label} ---`);
+      const registerResults = await measureAuthPage(page, vp.width, vp.height, vp.label, '/register');
+      allResults.register[vp.label] = registerResults;
+
+      // Count failures for this viewport
+      for (const [pageName, results] of Object.entries({ login: loginResults, register: registerResults })) {
+        for (const [checkName, check] of Object.entries(results.checks)) {
+          if (!check.pass) totalFailed++;
+        }
       }
     }
-    console.log(row);
-  }
 
-  // Register results
-  console.log('\n--- /register ---');
-  for (const checkName of checkNames) {
-    let row = checkName.padEnd(35);
+    // Print results table
+    console.log('\n=== AUTH UI CHECK RESULTS ===\n');
+
+    const checkNames = [
+      'passwordToggleCount',
+      'toggleInsideInput',
+      'toggleChangesType',
+      'toggleValueUnchanged',
+      'toggleTypeButton',
+      'toggleAriaLabel',
+      'toggleKeyboard',
+      'toggleNoSubmit',
+      'toggleFocusRing',
+      'noHorizontalScroll',
+      'noConsoleErrors'
+    ];
+
+    // Header
+    let header = 'Check'.padEnd(35);
     for (const vp of VIEWPORTS) {
-      const r = allResults.register[vp.label];
-      const check = r?.checks?.[checkName];
-      if (check) {
-        const status = check.pass ? 'PASS' : 'FAIL';
-        row += ` | ${status}`.padEnd(12);
-      } else {
-        row += ` | N/A`.padEnd(12);
-      }
+      header += ` | ${vp.label}`.padEnd(12);
     }
-    console.log(row);
-  }
+    console.log(header);
+    console.log('-'.repeat(header.length));
 
-  // Screenshots
-  console.log('\n=== SCREENSHOTS ===');
-  for (const vp of VIEWPORTS) {
-    console.log(`client/screenshots/auth-login-${vp.label}.png`);
-    console.log(`client/screenshots/auth-register-${vp.label}.png`);
-  }
+    // Login results
+    console.log('\n--- /login ---');
+    for (const checkName of checkNames) {
+      let row = checkName.padEnd(35);
+      for (const vp of VIEWPORTS) {
+        const r = allResults.login[vp.label];
+        const check = r?.checks?.[checkName];
+        if (check) {
+          const status = check.pass ? 'PASS' : 'FAIL';
+          row += ` | ${status}`.padEnd(12);
+        } else {
+          row += ` | N/A`.padEnd(12);
+        }
+      }
+      console.log(row);
+    }
 
-  if (totalFailed > 0) {
-    console.log(`\n❌ ${totalFailed} check(s) FAILED`);
-    process.exit(1);
-  } else {
-    console.log('\n✅ ALL CHECKS PASSED');
-    process.exit(0);
+    // Register results
+    console.log('\n--- /register ---');
+    for (const checkName of checkNames) {
+      let row = checkName.padEnd(35);
+      for (const vp of VIEWPORTS) {
+        const r = allResults.register[vp.label];
+        const check = r?.checks?.[checkName];
+        if (check) {
+          const status = check.pass ? 'PASS' : 'FAIL';
+          row += ` | ${status}`.padEnd(12);
+        } else {
+          row += ` | N/A`.padEnd(12);
+        }
+      }
+      console.log(row);
+    }
+
+    // Screenshots
+    console.log('\n=== SCREENSHOTS ===');
+    for (const vp of VIEWPORTS) {
+      console.log(`client/screenshots/auth-login-${vp.label}.png`);
+      console.log(`client/screenshots/auth-register-${vp.label}.png`);
+    }
+
+    if (totalFailed > 0) {
+      console.log(`\n❌ ${totalFailed} check(s) FAILED`);
+      process.exitCode = 1;
+    } else {
+      console.log('\n✅ ALL CHECKS PASSED');
+      process.exitCode = 0;
+    }
+  } finally {
+    await browser.close().catch(() => {});
   }
 }
 
 runChecks().catch(err => {
   console.error('Error:', err);
-  process.exit(1);
+  process.exitCode = 1;
 });

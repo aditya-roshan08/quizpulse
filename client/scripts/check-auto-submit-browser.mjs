@@ -12,37 +12,13 @@ import {
   loginAndGetToken,
   setAuthInBrowser,
   waitForPageLoad,
-  takeScreenshot
+  takeScreenshot,
+  apiFetch,
+  apiRequestWithRetry
 } from './config.mjs';
 
-async function apiRequest(token, method, url, data = null, extraHeaders = {}) {
-  const options = {
-    method,
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${token}`,
-      ...extraHeaders
-    }
-  };
-  if (data) options.body = JSON.stringify(data);
-  const response = await fetch(`${API_BASE}${url}`, options);
-  const json = await response.json();
-  return { status: response.status, data: json };
-}
-
-// apiRequest with Connection: close and retry logic for cleanup operations
-async function apiRequestWithRetry(token, method, url, data = null, retries = 3, delayMs = 1000) {
-  for (let attempt = 1; attempt <= retries; attempt++) {
-    try {
-      const result = await apiRequest(token, method, url, data, { 'Connection': 'close' });
-      return result;
-    } catch (err) {
-      if (attempt === retries) throw err;
-      console.log(`  Attempt ${attempt} failed, retrying in ${delayMs}ms... (${err.message})`);
-      await new Promise(r => setTimeout(r, delayMs));
-    }
-  }
-}
+// Legacy alias for backward compat
+const apiRequest = apiFetch;
 
 // Generate unique test title with ZZ-CHECK- prefix and timestamp
 function makeCheckTitle(base) {
@@ -230,14 +206,14 @@ async function main() {
   console.log('=====================================');
   if (passed) {
     console.log('✅ Browser regression check passed!');
-    process.exit(0);
+    process.exitCode = 0;
   } else {
     console.log('❌ Browser regression check failed');
-    process.exit(1);
+    process.exitCode = 1;
   }
 }
 
 main().catch(err => {
   console.error('Fatal error:', err);
-  process.exit(1);
+  process.exitCode = 1;
 });

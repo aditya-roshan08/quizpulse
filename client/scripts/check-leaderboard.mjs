@@ -17,22 +17,12 @@ import {
   approxEqual,
   getLuminance,
   contrastRatio,
-  measureDashboard
+  measureDashboard,
+  apiFetch
 } from './config.mjs';
 
-async function apiRequest(token, method, url, data = null) {
-  const options = {
-    method,
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${token}`
-    }
-  };
-  if (data) options.body = JSON.stringify(data);
-  const response = await fetch(`${API_BASE}${url}`, options);
-  const json = await response.json();
-  return { status: response.status, data: json };
-}
+// Legacy alias for backward compat
+const apiRequest = apiFetch;
 
 async function runApiChecks(studentToken, testId) {
   console.log('\n=== API CHECKS ===\n');
@@ -739,14 +729,14 @@ async function runChecks() {
 
   if (grandPassed === grandTotal) {
     console.log('\n✅ ALL CHECKS PASSED');
-    process.exit(0);
+    process.exitCode = 0;
   } else {
     console.log('\n❌ SOME CHECKS FAILED');
-    process.exit(1);
+    process.exitCode = 1;
   }
 }
 
 runChecks().catch(err => {
   console.error('Error running checks:', err);
-  process.exit(1);
+  process.exitCode = 1;
 });
