@@ -18,7 +18,8 @@
     "check:leaveui": "node scripts/check-leave-ui.mjs",
     "check:idleui": "node scripts/check-idle-ui.mjs",
     "check:rulesui": "node scripts/check-admin-rules-ui.mjs",
-    "check:all": "node scripts/check-all.mjs"
+    "check:all": "node scripts/check-all.mjs",
+    "screenshots": "node scripts/take-screenshots.mjs"
   },
   "dependencies": {
     "axios": "^1.21.1",
