@@ -88,9 +88,9 @@ exports.getTestById = async (req, res) => {
     try {
         const { id } = req.params;
 
-        // Get test
+        // Get test - include leave_limit and idle_timeout_seconds for admin rules UI
         const [tests] = await pool.query(
-            'SELECT test_id, title, subject, duration_min, created_by, created_at FROM tests WHERE test_id = ?',
+            'SELECT test_id, title, subject, duration_min, created_by, created_at, leave_limit, idle_timeout_seconds FROM tests WHERE test_id = ?',
             [id]
         );
         if (tests.length === 0) {

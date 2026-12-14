@@ -17,6 +17,13 @@ import {
   getTestWithQuestions
 } from './config.mjs';
 
+async function findReactFundamentalsTestId(adminToken) {
+  const res = await apiFetch(adminToken, 'GET', '/tests');
+  const tests = res.data.tests || [];
+  const test = tests.find(t => t.title === 'React Fundamentals');
+  return test?.test_id;
+}
+
 async function measureManageQuestions(page, viewportWidth, viewportHeight, label, testId, adminToken) {
   const results = { label, viewportWidth, checks: {} };
 
@@ -361,12 +368,88 @@ async function measureAdminDashboard(page, viewportWidth, viewportHeight, label,
   return results;
 }
 
+// Check 9: Bug reproduction - type 45 in idle_timeout_seconds, save, reload, verify persistence
+// This is the EXACT bug reported: after saving 45, Ctrl+Shift+R shows 120 again
+async function testBugReproduction(page, adminToken, testId, testName) {
+  const results = { testName, checks: {} };
+
+  // Set auth in browser before navigating
+  await setAuthInBrowser(page, adminToken, 'admin');
+
+  // Navigate to Manage Questions page
+  await page.goto(`${FRONTEND_BASE}/admin/tests/${testId}`);
+  await waitForPageLoad(page, '.manage-questions-page');
+  await page.waitForSelector('#test-rules-heading', { timeout: 10000 });
+  await page.waitForTimeout(1000);
+
+  const idleTimeoutInput = page.locator('#idle_timeout_seconds');
+  const saveBtn = page.locator('button:has-text("Save Rules")');
+
+  // Get original value
+  const originalValue = await idleTimeoutInput.inputValue();
+  console.log(`  [${testName}] Original idle_timeout_seconds: ${originalValue}`);
+
+  // Type 45 with real key presses (the exact bug scenario)
+  await idleTimeoutInput.click();
+  await idleTimeoutInput.fill('');
+  await page.keyboard.type('45', { delay: 50 });
+  await page.waitForTimeout(200);
+
+  const typedValue = await idleTimeoutInput.inputValue();
+  console.log(`  [${testName}] Typed value: ${typedValue}`);
+
+  // Click Save Rules
+  await saveBtn.click();
+  await page.waitForTimeout(2000);
+
+  // Verify success message
+  const successAlert = page.locator('.alert-success');
+  const saveSuccess = await successAlert.count() > 0;
+
+  results.checks.saveSuccess = {
+    pass: saveSuccess,
+    measured: saveSuccess ? 'success toast appeared' : 'no success toast',
+    expected: 'Save Rules button shows success message'
+  };
+
+  // Get value after save (before reload)
+  const afterSaveValue = await idleTimeoutInput.inputValue();
+  console.log(`  [${testName}] After save (before reload): ${afterSaveValue}`);
+
+  // RELOAD THE PAGE (equivalent to Ctrl+Shift+R)
+  await page.reload({ waitUntil: 'networkidle' });
+  await waitForPageLoad(page, '.manage-questions-page');
+  await page.waitForSelector('#test-rules-heading', { timeout: 10000 });
+  await page.waitForTimeout(1000);
+
+  // Get value after reload - THIS IS WHERE THE BUG WAS
+  const afterReloadValue = await idleTimeoutInput.inputValue();
+  console.log(`  [${testName}] After reload: ${afterReloadValue}`);
+
+  const valuePersisted = afterReloadValue === '45';
+
+  results.checks.valuePersistedAfterReload = {
+    pass: valuePersisted,
+    measured: `after reload idle_timeout_seconds="${afterReloadValue}" (expected "45")`,
+    expected: 'typed value 45 persists after page reload (bug: was reverting to original)'
+  };
+
+  // Restore original value
+  await idleTimeoutInput.fill(originalValue);
+  await saveBtn.click();
+  await page.waitForTimeout(2000);
+  console.log(`  [${testName}] Restored original value: ${originalValue}`);
+
+  return results;
+}
+
 async function runChecks() {
   await checkReachability();
 
   // Get admin token and a test with questions
   const adminToken = await loginAndGetToken(CREDENTIALS.admin.email, CREDENTIALS.admin.password);
   const testId = await getTestWithQuestions(adminToken);
+  const reactTestId = await findReactFundamentalsTestId(adminToken);
 
   if (!testId) {
     console.error('❌ No test with questions found. Create a test with questions first.');
@@ -374,7 +457,12 @@ async function runChecks() {
     return;
   }
 
-  console.log(`Using test_id: ${testId}`);
+  console.log(`Using test_id: ${testId} (for regular checks)`);
+  if (reactTestId) {
+    console.log(`Found React Fundamentals test_id: ${reactTestId} (for bug reproduction)`);
+  } else {
+    console.log('React Fundamentals test not found - skipping bug reproduction on real test');
+  }
 
   const { chromium } = await import('@playwright/test');
   const browser = await chromium.launch({ headless: true });
@@ -382,7 +470,7 @@ async function runChecks() {
 
   try {
     // Track all results
-    const allResults = { manage: {}, dashboard: {} };
+    const allResults = { manage: {}, dashboard: {}, bugRepro: {} };
     let totalFailed = 0;
 
     for (const vp of VIEWPORTS) {
@@ -404,6 +492,44 @@ async function runChecks() {
           if (!check.pass) totalFailed++;
         }
       }
+    }
+
+    // Bug reproduction on ZZ-CHECK- test (temporary test)
+    console.log('\n=== BUG REPRODUCTION ON TEMPORARY ZZ-CHECK- TEST ===');
+    // Create a temporary test
+    const createRes = await apiFetch(adminToken, 'POST', '/tests', {
+      title: 'ZZ-CHECK-BugRepro',
+      subject: 'Test',
+      duration_min: 30,
+      leave_limit: 1,
+      idle_timeout_seconds: 120
+    });
+    const tempTestId = createRes.data.test.test_id;
+    console.log(`Created temporary test_id: ${tempTestId}`);
+
+    // Run bug reproduction on 1440px viewport only
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const bugReproTemp = await testBugReproduction(page, adminToken, tempTestId, 'ZZ-CHECK-TEMP');
+    allResults.bugRepro.temp = bugReproTemp;
+
+    // Clean up temporary test
+    await apiFetch(adminToken, 'DELETE', `/tests/${tempTestId}`);
+    console.log(`Cleaned up temporary test`);
+
+    // Bug reproduction on REAL "React Fundamentals" test
+    if (reactTestId) {
+      console.log('\n=== BUG REPRODUCTION ON REAL "React Fundamentals" TEST ===');
+      const bugReproReal = await testBugReproduction(page, adminToken, reactTestId, 'REACT-FUNDAMENTALS');
+      allResults.bugRepro.real = bugReproReal;
+
+      for (const [checkName, check] of Object.entries(bugReproReal.checks)) {
+        if (!check.pass) totalFailed++;
+      }
+    }
+
+    // Count failures from temp test
+    for (const [checkName, check] of Object.entries(bugReproTemp.checks)) {
+      if (!check.pass) totalFailed++;
     }
 
     // Print results table
@@ -474,6 +600,21 @@ async function runChecks() {
         }
       }
       console.log(row);
+    }
+
+    // Bug Reproduction results
+    console.log('\n--- Bug Reproduction (idle_timeout_seconds=45 persist after reload) ---');
+    const bugReproChecks = ['saveSuccess', 'valuePersistedAfterReload'];
+    for (const [testName, results] of Object.entries(allResults.bugRepro)) {
+      if (!results) continue;
+      console.log(`\n  ${testName}:`);
+      for (const checkName of bugReproChecks) {
+        const check = results.checks?.[checkName];
+        if (check) {
+          const status = check.pass ? 'PASS' : 'FAIL';
+          console.log(`    ${checkName.padEnd(35)} ${status}`);
+        }
+      }
     }
 
     // Screenshots
